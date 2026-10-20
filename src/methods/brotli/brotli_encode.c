@@ -305,7 +305,9 @@ gcomp_status_t brotli_encoder_init(gcomp_registry_t * registry,
   if (st->level >= 1) {
     st->mf_head = gcomp_calloc(
         alloc, (size_t)1 << BROTLI_MF_BITS, sizeof(*st->mf_head));
-    st->mf_prev = gcomp_malloc(alloc, st->buf_cap * sizeof(*st->mf_prev));
+    /* Zeroed: a slide copies every entry in the window, inserted or not, and
+     * one never written was an uninitialised read (Valgrind, via archive). */
+    st->mf_prev = gcomp_calloc(alloc, st->buf_cap, sizeof(*st->mf_prev));
     st->scratch = gcomp_malloc(alloc, st->scratch_cap);
   }
   if (!st->hold || !st->queue ||
