@@ -1605,6 +1605,18 @@ static gcomp_status_t deflate_dynamic_decode_lengths(
 // Public hooks (called from deflate_register.c)
 //
 
+/** The bytes deflate_release_buffered_bytes() kept, for gcomp_decoder_unconsumed(). */
+static size_t deflate_decoder_unconsumed(
+    const gcomp_decoder_t * decoder, const uint8_t ** out_bytes) {
+  const gcomp_deflate_decoder_state_t * st =
+      (const gcomp_deflate_decoder_state_t *)decoder->method_state;
+  if (!st || !st->unconsumed_count) {
+    return 0;
+  }
+  *out_bytes = st->unconsumed_bytes;
+  return st->unconsumed_count;
+}
+
 gcomp_status_t gcomp_deflate_decoder_init(gcomp_registry_t * registry,
     gcomp_options_t * options, gcomp_decoder_t * decoder) {
   if (!registry || !decoder) {
@@ -1728,6 +1740,7 @@ gcomp_status_t gcomp_deflate_decoder_init(gcomp_registry_t * registry,
   decoder->update_fn = gcomp_deflate_decoder_update;
   decoder->finish_fn = gcomp_deflate_decoder_finish;
   decoder->reset_fn = gcomp_deflate_decoder_reset;
+  decoder->unconsumed_fn = deflate_decoder_unconsumed;
 
   // A raw deflate stream has no way to say that it needs a dictionary, so the
   // caller has to.  The zlib decoder does not come through here: it learns
@@ -1746,6 +1759,7 @@ gcomp_status_t gcomp_deflate_decoder_init(gcomp_registry_t * registry,
         decoder->update_fn = NULL;
         decoder->finish_fn = NULL;
         decoder->reset_fn = NULL;
+        decoder->unconsumed_fn = NULL;
         goto cleanup;
       }
     }

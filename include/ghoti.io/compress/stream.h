@@ -375,6 +375,33 @@ GCOMP_API gcomp_status_t gcomp_decoder_finish(
 GCOMP_API gcomp_status_t gcomp_decoder_reset(gcomp_decoder_t * decoder);
 
 /**
+ * @brief The input a finished decoder read that came after its stream.
+ *
+ * A container that puts something after a compressed stream - a gzip trailer,
+ * a zip data descriptor, the next member - needs to know where the stream
+ * ended. ::gcomp_decoder_update() says so through `input->used` for the bytes
+ * of the call it is given: at the end of the stream it rewinds `used` to the
+ * stream's last byte. But a decoder may have taken bytes in an *earlier* call
+ * that turn out to lie past the end, and that call's buffer is gone. deflate
+ * is the case: its bit buffer holds up to eight bytes ahead, and when the
+ * end-of-block symbol is in them they are kept here rather than lost.
+ *
+ * So the bytes that follow the stream are these, then the input from the last
+ * call's `input->used` onwards. They are reported once the stream has ended -
+ * after ::gcomp_decoder_finish() returns ::GCOMP_OK - and the pointer is valid
+ * until the decoder is next updated, reset or destroyed. A method that hands
+ * every such byte back through `input->used` reports none.
+ *
+ * @param decoder The decoder.
+ * @param out_bytes Receives the bytes, or NULL when there are none.
+ * @param out_length Receives how many.
+ * @return GCOMP_OK, or GCOMP_ERR_INVALID_ARG for a NULL argument.
+ */
+GCOMP_API gcomp_status_t gcomp_decoder_unconsumed(
+    const gcomp_decoder_t * decoder, const uint8_t ** out_bytes,
+    size_t * out_length);
+
+/**
  * @brief Get the last error status from an encoder
  *
  * @param encoder The encoder

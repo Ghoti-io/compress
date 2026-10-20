@@ -170,6 +170,86 @@ TEST_F(DeflateReadaheadTest, KeptBytesAreTheBytesThatFollowedTheStream) {
 }
 
 /**
+ * The public question, gcomp_decoder_unconsumed(), answered the same way.
+ *
+ * A container that is not gzip or zlib - a zip member followed by its data
+ * descriptor - cannot reach the internal accessor above, and before this it
+ * lost up to eight bytes of whatever followed the stream whenever the stream
+ * ended on a call whose input was spent. What follows the stream is the kept
+ * bytes and then the rest of the last input buffer, in that order, and every
+ * length here must give back exactly the markers.
+ */
+TEST_F(DeflateReadaheadTest, UnconsumedIsWhatFollowedTheStreamThroughThePublicCall) {
+  int kept = 0;
+  for (size_t len : {301u, 1000u, 4097u, 20011u}) {
+    std::vector<uint8_t> raw;
+    for (size_t i = 0; i < len; i++) {
+      raw.push_back((uint8_t)('a' + (i % 17) + ((i / 97) % 5)));
+    }
+    std::vector<uint8_t> stream(raw.size() + 4096);
+    size_t enc_used = 0;
+    ASSERT_EQ(gcomp_encode_buffer(registry_, "deflate", nullptr, raw.data(),
+                  raw.size(), stream.data(), stream.size(), &enc_used),
+        GCOMP_OK);
+    stream.resize(enc_used);
+    stream.insert(stream.end(), kMarkers, kMarkers + sizeof(kMarkers));
+
+    gcomp_decoder_t * dec = nullptr;
+    ASSERT_EQ(
+        gcomp_decoder_create(registry_, "deflate", nullptr, &dec), GCOMP_OK);
+    const uint8_t * bytes = nullptr;
+    size_t length = 99;
+    // Before the stream has ended there is nothing to give back.
+    ASSERT_EQ(gcomp_decoder_unconsumed(dec, &bytes, &length), GCOMP_OK);
+    EXPECT_EQ(length, 0u);
+    EXPECT_EQ(bytes, nullptr);
+
+    std::vector<uint8_t> sink(raw.size() + 64);
+    size_t produced = 0;
+    gcomp_buffer_t input = {stream.data(), stream.size(), 0};
+    bool done = false;
+    for (int guard = 0; guard < 100000 && !done; guard++) {
+      gcomp_buffer_t output = {sink.data() + produced,
+          produced < sink.size() ? 1u : 0u, 0};
+      ASSERT_EQ(gcomp_decoder_update(dec, &input, &output), GCOMP_OK);
+      produced += output.used;
+      // The container's "are you finished yet?" with the room it has left,
+      // which is how the stream comes to end on a call with no input to
+      // rewind into (see the test above).
+      gcomp_buffer_t rest = {sink.data() + produced, sink.size() - produced, 0};
+      done = gcomp_decoder_finish(dec, &rest) == GCOMP_OK;
+      produced += rest.used;
+    }
+    ASSERT_TRUE(done) << "length " << len;
+    ASSERT_EQ(produced, raw.size()) << "length " << len;
+
+    ASSERT_EQ(gcomp_decoder_unconsumed(dec, &bytes, &length), GCOMP_OK);
+    std::vector<uint8_t> after(bytes, bytes + length);
+    after.insert(after.end(), stream.begin() + (std::ptrdiff_t)input.used,
+        stream.end());
+    EXPECT_EQ(after, std::vector<uint8_t>(kMarkers, kMarkers + sizeof(kMarkers)))
+        << "length " << len << ", " << length << " kept";
+    kept += length ? 1 : 0;
+    gcomp_decoder_destroy(dec);
+  }
+  ASSERT_GT(kept, 0) << "no decode kept a byte, so the kept path was not tested";
+}
+
+TEST_F(DeflateReadaheadTest, UnconsumedRefusesNullArguments) {
+  gcomp_decoder_t * dec = nullptr;
+  ASSERT_EQ(gcomp_decoder_create(registry_, "deflate", nullptr, &dec), GCOMP_OK);
+  const uint8_t * bytes = nullptr;
+  size_t length = 0;
+  EXPECT_EQ(gcomp_decoder_unconsumed(nullptr, &bytes, &length),
+      GCOMP_ERR_INVALID_ARG);
+  EXPECT_EQ(gcomp_decoder_unconsumed(dec, nullptr, &length),
+      GCOMP_ERR_INVALID_ARG);
+  EXPECT_EQ(gcomp_decoder_unconsumed(dec, &bytes, nullptr),
+      GCOMP_ERR_INVALID_ARG);
+  gcomp_decoder_destroy(dec);
+}
+
+/**
  * The same defect seen from where it hurt: a container comparing its checksum
  * against a decode that was perfectly correct.
  *

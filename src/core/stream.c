@@ -378,6 +378,19 @@ gcomp_status_t gcomp_decoder_reset(gcomp_decoder_t * decoder) {
   return decoder->reset_fn(decoder);
 }
 
+gcomp_status_t gcomp_decoder_unconsumed(const gcomp_decoder_t * decoder,
+    const uint8_t ** out_bytes, size_t * out_length) {
+  if (!decoder || !out_bytes || !out_length) {
+    return GCOMP_ERR_INVALID_ARG;
+  }
+  *out_bytes = NULL;
+  *out_length = 0;
+  if (decoder->unconsumed_fn) {
+    *out_length = decoder->unconsumed_fn(decoder, out_bytes);
+  }
+  return GCOMP_OK;
+}
+
 void gcomp_encoder_destroy(gcomp_encoder_t * encoder) {
   if (!encoder) {
     return;

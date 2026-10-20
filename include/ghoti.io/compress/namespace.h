@@ -120,6 +120,7 @@
 #define gcomp_decoder_get_error GHOTIIO_COMPRESS(gcomp_decoder_get_error)
 #define gcomp_decoder_get_error_detail GHOTIIO_COMPRESS(gcomp_decoder_get_error_detail)
 #define gcomp_decoder_reset GHOTIIO_COMPRESS(gcomp_decoder_reset)
+#define gcomp_decoder_unconsumed GHOTIIO_COMPRESS(gcomp_decoder_unconsumed)
 #define gcomp_decoder_set_error GHOTIIO_COMPRESS(gcomp_decoder_set_error)
 #define gcomp_decoder_update GHOTIIO_COMPRESS(gcomp_decoder_update)
 #define gcomp_decode_stream_cb GHOTIIO_COMPRESS(gcomp_decode_stream_cb)

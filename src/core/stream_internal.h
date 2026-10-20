@@ -133,6 +133,16 @@ typedef gcomp_status_t (*gcomp_decoder_finish_fn_t)(
 typedef gcomp_status_t (*gcomp_decoder_reset_fn_t)(gcomp_decoder_t * decoder);
 
 /**
+ * @brief Decoder unconsumed-input function type
+ *
+ * Reports the input bytes the method took in an earlier call that belong
+ * after the end of its stream, for ::gcomp_decoder_unconsumed(). Optional: a
+ * method that hands every such byte back through `input->used` needs none.
+ */
+typedef size_t (*gcomp_decoder_unconsumed_fn_t)(
+    const gcomp_decoder_t * decoder, const uint8_t ** out_bytes);
+
+/**
  * @brief Maximum length for error detail strings
  *
  * This is a fixed-size buffer to avoid dynamic allocation in error paths.
@@ -202,6 +212,8 @@ struct gcomp_decoder_s {
   gcomp_decoder_finish_fn_t finish_fn; ///< Method's finish implementation
   gcomp_decoder_reset_fn_t
       reset_fn;              ///< Method's reset implementation (optional)
+  gcomp_decoder_unconsumed_fn_t
+      unconsumed_fn;         ///< Input kept past the stream's end (optional)
   gcomp_status_t last_error; ///< Last error status (GCOMP_OK if none)
   char error_detail[GCOMP_ERROR_DETAIL_MAX]; ///< Human-readable error context
 };
