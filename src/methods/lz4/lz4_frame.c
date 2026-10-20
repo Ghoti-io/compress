@@ -246,12 +246,15 @@ gcomp_status_t gcomp_lz4_write_skippable_frame(unsigned magic_variant,
     return GCOMP_ERR_INVALID_ARG;
   }
 
-  // The size field is 32 bits.  On a 32-bit size_t this comparison is always
-  // false, which is correct rather than dead: the payload cannot exceed the
-  // field there either.
+  // The size field is 32 bits.  On a 32-bit size_t no payload can exceed it,
+  // and the comparison would be always false - which GCC 16 reports under
+  // -Wtype-limits however it is cast, so a 32-bit build stopped here.  The
+  // preprocessor says the same thing without a comparison to warn about.
+#if SIZE_MAX > 0xFFFFFFFFu
   if ((uint64_t)payload_size > (uint64_t)GCOMP_LZ4_SKIPPABLE_MAX_PAYLOAD) {
     return GCOMP_ERR_INVALID_ARG;
   }
+#endif
 
   size_t needed = GCOMP_LZ4_SKIPPABLE_OVERHEAD + payload_size;
   if (output_capacity < needed) {
