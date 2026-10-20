@@ -117,7 +117,11 @@ XZ_TARGET_PCLMUL uint64_t xz_crc64_update_pclmul(
   x1 = _mm_loadu_si128((const __m128i *)(const void *)(data + 16));
   x2 = _mm_loadu_si128((const __m128i *)(const void *)(data + 32));
   x3 = _mm_loadu_si128((const __m128i *)(const void *)(data + 48));
-  x0 = _mm_xor_si128(x0, _mm_cvtsi64_si128((long long)crc));
+  // _mm_set_epi64x rather than _mm_cvtsi64_si128, which exists only on x86-64:
+  // GCOMP_CRC32_PCLMUL is also defined for 32-bit x86, where this file did not
+  // build. The same 128 bits either way - the CRC low, zeros high. Found by
+  // archive's cross-architecture run on i686.
+  x0 = _mm_xor_si128(x0, _mm_set_epi64x(0, (long long)crc));
   while (len - off >= 64u) {
     const uint8_t * p = data + off;
     x0 = fold(x0, k_by4, _mm_loadu_si128((const __m128i *)(const void *)(p)));
