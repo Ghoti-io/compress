@@ -59,6 +59,22 @@ static const gcomp_option_schema_t g_bzip2_option_schemas[] = {
         NULL,
     },
     {
+        "bzip2.concat",
+        GCOMP_OPT_BOOL,
+        1,
+        {.b = true},
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        "Decoder: decode every stream in the input, as bzip2(1) does; set false "
+        "to stop after the first and leave what follows it to the caller "
+        "(gcomp_decoder_unconsumed())",
+        NULL,
+    },
+    {
         "limits.max_output_bytes",
         GCOMP_OPT_UINT64,
         1,
@@ -122,6 +138,7 @@ static const gcomp_option_schema_t g_bzip2_option_schemas[] = {
  * on g_brotli_option_keys. */
 static const char * const g_bzip2_option_keys[] = {
     "bzip2.level",
+    "bzip2.concat",
     "limits.max_output_bytes",
     "limits.max_memory_bytes",
     "limits.max_expansion_ratio",

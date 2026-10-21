@@ -436,6 +436,67 @@ TEST_F(Bzip2DecoderTest, ReadsConcatenatedStreamsAtDifferentLevels) {
   }
 }
 
+/**
+ * bzip2.concat false: one stream, then stop, and give back what followed it.
+ *
+ * A container that puts its own bytes after the stream - zip's data
+ * descriptor - needs the decoder to stop at the stream's end rather than read
+ * the descriptor as a second stream, and to say which of the bytes it took
+ * belong after it: the bit buffer holds up to eight bytes past the end.
+ * Driven the way a container drives it: update until nothing moves, then
+ * finish, then the leftover is what the decoder kept followed by what it never
+ * took.
+ */
+TEST_F(Bzip2DecoderTest, StopsAfterOneStreamWhenAskedAndGivesBackWhatFollows) {
+  const Bytes data = words(20000);
+  const Bytes trailer = {'P', 'K', 7, 8, 0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4,
+      5, 6, 7, 8, 9, 10, 11, 12};
+  for (int level : {1, 9}) {
+    Bytes z = bzref::compress(data, level);
+    z.insert(z.end(), trailer.begin(), trailer.end());
+    for (size_t ic : {size_t(1), size_t(3), size_t(64), z.size()}) {
+      SCOPED_TRACE(ic);
+      gcomp_options_t * opts = nullptr;
+      ASSERT_EQ(gcomp_options_create(&opts), GCOMP_OK);
+      ASSERT_EQ(gcomp_options_set_bool(opts, "bzip2.concat", false), GCOMP_OK);
+      gcomp_decoder_t * dec = nullptr;
+      ASSERT_EQ(gcomp_decoder_create(registry_, "bzip2", opts, &dec), GCOMP_OK);
+      gcomp_options_destroy(opts);
+      Bytes out;
+      Bytes chunk(777);
+      size_t pos = 0;
+      Bytes untaken;
+      for (;;) {
+        const size_t n = std::min(ic, z.size() - pos);
+        gcomp_buffer_t ib = {z.data() + pos, n, 0};
+        gcomp_buffer_t ob = {chunk.data(), chunk.size(), 0};
+        ASSERT_EQ(gcomp_decoder_update(dec, &ib, &ob), GCOMP_OK) << level;
+        out.insert(out.end(), chunk.begin(), chunk.begin() + ob.used);
+        pos += ib.used;
+        if (ib.used == 0 && ob.used == 0) {
+          untaken.assign(z.begin() + pos, z.end());
+          break;
+        }
+        ASSERT_LT(pos, z.size() + 1);
+      }
+      gcomp_buffer_t ob = {chunk.data(), chunk.size(), 0};
+      ASSERT_EQ(gcomp_decoder_finish(dec, &ob), GCOMP_OK);
+      out.insert(out.end(), chunk.begin(), chunk.begin() + ob.used);
+      EXPECT_EQ(out, data) << level;
+      const uint8_t * kept = nullptr;
+      size_t kept_length = 0;
+      ASSERT_EQ(gcomp_decoder_unconsumed(dec, &kept, &kept_length), GCOMP_OK);
+      Bytes after(kept, kept + kept_length);
+      after.insert(after.end(), untaken.begin(), untaken.end());
+      EXPECT_EQ(after, trailer) << level;
+      gcomp_decoder_destroy(dec);
+    }
+    // And by default the trailer is a second stream, which it is not.
+    Bytes out;
+    EXPECT_EQ(Decode(z, out, z.size(), 1u << 16), GCOMP_ERR_CORRUPT);
+  }
+}
+
 TEST_F(Bzip2DecoderTest, AHandBuiltStreamIsAStreamLibbz2Reads) {
   /* "aaa" is a run of three, which the zero-run code spells RUNA RUNA. */
   Block b;

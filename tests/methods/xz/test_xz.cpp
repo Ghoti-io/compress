@@ -436,6 +436,55 @@ TEST(Xz, StreamsFollowEachOtherAndTheirPaddingIsZeroInFours) {
   }
 }
 
+/**
+ * xz.concat false: the first stream and nothing after it. A container puts
+ * its own bytes there - zip's data descriptor, or zeros a zip writer padded
+ * with - and the decoder must stop at the footer and leave them, every byte,
+ * however the input arrives. The footer is collected exactly, so nothing is
+ * kept back: what follows is all still in the caller's input.
+ */
+TEST(Xz, StopsAfterOneStreamWhenAskedAndLeavesWhatFollows) {
+  const Bytes data = words(30000, 4);
+  const Bytes z = lzmaref::xz_encode(data, 1, lzmaref::kCheckCrc64);
+  for (const Bytes & trailer : {Bytes{'P', 'K', 7, 8, 1, 2, 3, 4},
+           Bytes(8, 0), z}) {
+    const Bytes in = cat({z, trailer});
+    for (size_t ic : {size_t(1), size_t(5), size_t(4096), in.size()}) {
+      SCOPED_TRACE(ic);
+      gcomp_options_t * o = nullptr;
+      ASSERT_EQ(gcomp_options_create(&o), GCOMP_OK);
+      ASSERT_EQ(gcomp_options_set_bool(o, "xz.concat", false), GCOMP_OK);
+      gcomp_decoder_t * dec = nullptr;
+      ASSERT_EQ(gcomp_decoder_create(gcomp_registry_default(), "xz", o, &dec), GCOMP_OK);
+      gcomp_options_destroy(o);
+      Bytes out;
+      Bytes chunk(1000);
+      size_t pos = 0;
+      for (;;) {
+        const size_t n = std::min(ic, in.size() - pos);
+        gcomp_buffer_t ib = {in.data() + pos, n, 0};
+        gcomp_buffer_t ob = {chunk.data(), chunk.size(), 0};
+        ASSERT_EQ(gcomp_decoder_update(dec, &ib, &ob), GCOMP_OK);
+        out.insert(out.end(), chunk.begin(), chunk.begin() + ob.used);
+        pos += ib.used;
+        if (ib.used == 0 && ob.used == 0) {
+          break;
+        }
+      }
+      gcomp_buffer_t ob = {chunk.data(), chunk.size(), 0};
+      ASSERT_EQ(gcomp_decoder_finish(dec, &ob), GCOMP_OK);
+      out.insert(out.end(), chunk.begin(), chunk.begin() + ob.used);
+      EXPECT_EQ(out, data);
+      EXPECT_EQ(pos, z.size()) << "the decoder took bytes past the footer";
+      const uint8_t * kept = nullptr;
+      size_t kept_length = 0;
+      ASSERT_EQ(gcomp_decoder_unconsumed(dec, &kept, &kept_length), GCOMP_OK);
+      EXPECT_EQ(kept_length, 0u);
+      gcomp_decoder_destroy(dec);
+    }
+  }
+}
+
 /* ---- ours through liblzma ----------------------------------------------- */
 
 TEST(Xz, LiblzmaReadsWhatTheEncoderWritesAtEveryCheckAndPreset) {

@@ -82,6 +82,7 @@ typedef enum {
   D_INDEX,
   D_FOOTER,
   D_STREAM_PAD,
+  D_END,    /* xz.concat false: one stream, and it is over */
   D_DEFER,  /* threads: an error is held until the blocks before it are out */
   D_FAILED
 } xz_phase_t;
@@ -130,6 +131,10 @@ typedef struct {
   uint64_t in_total, produced;
 
   struct xz_mt * mt; /* threads: blocks decoded by workers; NULL: in line */
+  /* xz.concat: read every stream and the padding between them, as xz(1)
+   * does, or stop after the first stream's footer - which the decoder reads
+   * exactly, so what follows is the caller's untouched. */
+  int concat;
 } xz_dec_t;
 
 #define DFAIL(st, status, ...)                                                 \
@@ -188,6 +193,10 @@ gcomp_status_t xz_decoder_init(gcomp_registry_t * registry,
       options, GCOMP_XZ_MAX_EXPANSION_RATIO);
   xz_chain_init(&st->chain, alloc, 0);
   decoder->method_state = st;
+  st->concat = 1;
+  if (options) {
+    (void)gcomp_options_get_bool(options, "xz.concat", &st->concat);
+  }
   {
     uint64_t threads = 1;
     if (options) {
@@ -1409,8 +1418,10 @@ static gcomp_status_t drive(xz_dec_t * st, const uint8_t ** in,
       st->streams_done++;
       st->rec_n = 0;
       st->pad_run = 0;
-      st->phase = D_STREAM_PAD;
+      st->phase = st->concat ? D_STREAM_PAD : D_END;
       break;
+    case D_END:
+      return GCOMP_OK;
     case D_STREAM_PAD:
       while (*in < end && **in == 0) {
         (*in)++;
@@ -1525,6 +1536,9 @@ gcomp_status_t xz_decoder_finish(
   }
   if (st->phase == D_STREAM_PAD && st->streams_done > 0 &&
       (st->pad_run & 3u) == 0) {
+    return GCOMP_OK;
+  }
+  if (st->phase == D_END) {
     return GCOMP_OK;
   }
   if (on_output) {

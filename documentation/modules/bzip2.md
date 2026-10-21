@@ -15,6 +15,7 @@ bzip2 is auto-registered with the default registry when the library loads. For a
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `bzip2.level` | int64 | 9 | Encoder block size in hundreds of thousands of bytes, 1..9. The encoder holds about 32 times a block per job while it sorts one: 29 MB at level 9, 3 MB at level 1, most of it untouched address space. A decoder reads the level from the stream. |
+| `bzip2.concat` | bool | true | Decoder: read every stream in the input, as `bzip2 -d` does. Set false to stop after the first: the bytes after it are not read as a stream, and the whole bytes the decoder had already taken into its bit buffer are given back by `gcomp_decoder_unconsumed()`, for a container (zip's data descriptor) whose own bytes follow. |
 | `threads.count` | uint64 | 1 | Encoder worker threads. Blocks are coded in parallel and spliced into the stream in order, so the output is the same bytes whatever this is. `limits.max_memory_bytes`, when set, lowers it if a job per thread would not fit. |
 | `limits.max_output_bytes` | uint64 | 0 (unlimited) | Maximum decompressed output. |
 | `limits.max_memory_bytes` | uint64 | 0 (unlimited) | Maximum working memory. A block costs four bytes per byte of its level's size, 3.6 MB at level 9, and is checked before it is allocated. |
@@ -24,7 +25,7 @@ Unknown keys are refused when the encoder or decoder is created.
 
 ## What the decoder does
 
-**Concatenated streams are one stream.** After a stream's end marker the decoder reads another if one follows, at any level, as `bzip2 -d` does. Bytes after the last stream that do not begin another are `GCOMP_ERR_CORRUPT`: `bzip2 -d` warns and ignores them, and a library has no way to warn. An empty input is also an error, since a stream with no blocks still has a header.
+**Concatenated streams are one stream**, unless `bzip2.concat` is false. After a stream's end marker the decoder reads another if one follows, at any level, as `bzip2 -d` does. Bytes after the last stream that do not begin another are `GCOMP_ERR_CORRUPT`: `bzip2 -d` warns and ignores them, and a library has no way to warn. An empty input is also an error, since a stream with no blocks still has a header.
 
 **A block is read whole before any of it is written.** The Burrows-Wheeler transform is undone from the last column, which is every symbol of the block. So the decoder reads a block's bits as they arrive, holds its symbols in an array of 32-bit words, and writes nothing until the end symbol has been read; then it walks the sorted list and undoes the first run-length pass on the way out, a run of four equal bytes being followed by a count of how many more. A run that does not fit the caller's buffer is parked and finished on the next call.
 

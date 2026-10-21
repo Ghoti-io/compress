@@ -384,7 +384,8 @@ GCOMP_API gcomp_status_t gcomp_decoder_reset(gcomp_decoder_t * decoder);
  * stream's last byte. But a decoder may have taken bytes in an *earlier* call
  * that turn out to lie past the end, and that call's buffer is gone. deflate
  * is the case: its bit buffer holds up to eight bytes ahead, and when the
- * end-of-block symbol is in them they are kept here rather than lost.
+ * end-of-block symbol is in them they are kept here rather than lost. bzip2,
+ * with `bzip2.concat` false, keeps up to eight the same way.
  *
  * So the bytes that follow the stream are these, then the input from the last
  * call's `input->used` onwards. They are reported once the stream has ended -

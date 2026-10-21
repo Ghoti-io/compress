@@ -62,6 +62,7 @@
 #include "bzip2_internal.h"
 
 #include <ghoti.io/compress/limits.h>
+#include <ghoti.io/compress/options.h>
 
 #include <string.h>
 
@@ -79,7 +80,8 @@ typedef enum {
   ST_TABLE_START,
   ST_TABLE_DELTA,
   ST_DATA,
-  ST_OUTPUT
+  ST_OUTPUT,
+  ST_END /* one stream asked for, and it is over: take no more input */
 } bz_state_t;
 
 typedef enum { BLOCKED_INPUT = 1, BLOCKED_OUTPUT = 2 } bz_blocked_t;
@@ -148,6 +150,13 @@ typedef struct bz_dec_s {
 
   uint64_t max_out, max_mem, max_ratio;
   uint64_t produced, in_total;
+
+  /* bzip2.concat: read every stream in the input (bzip2(1) does), or stop
+   * after the first, for a container that puts something else after it. */
+  int concat;
+  /* The whole bytes the bit buffer took past a stream that ended here, for
+   * gcomp_decoder_unconsumed(). */
+  uint8_t left[8];
 } bz_dec_t;
 
 /* A pointer to nothing that is still a pointer: arithmetic on a null one, even
@@ -444,8 +453,13 @@ static gcomp_status_t drive(bz_dec_t * d, const uint8_t ** in,
   uint64_t checked = d->produced;
   gcomp_status_t s;
   while (!blocked) {
-    refill(d, in, end);
+    if (d->state != ST_END) {
+      refill(d, in, end);
+    }
     switch (d->state) {
+    case ST_END:
+      blocked = BLOCKED_INPUT;
+      break;
     case ST_STREAM_HEADER: {
       uint32_t h;
       unsigned digit;
@@ -503,7 +517,7 @@ static gcomp_status_t drive(bz_dec_t * d, const uint8_t ** in,
       }
       d->streams_done++;
       drop(d, d->cnt & 7u); /* the stream ends on a byte */
-      d->state = ST_STREAM_HEADER;
+      d->state = d->concat ? ST_STREAM_HEADER : ST_END;
       break;
     }
     case ST_BLOCK_CRC:
@@ -741,6 +755,22 @@ static gcomp_status_t drive(bz_dec_t * d, const uint8_t ** in,
   return GCOMP_OK;
 }
 
+/* The bytes the bit buffer read past a stream that ended with bzip2.concat
+ * false: whole bytes after the end's byte alignment, most significant first. */
+static size_t bzip2_decoder_unconsumed(
+    const gcomp_decoder_t * decoder, const uint8_t ** out_bytes) {
+  bz_dec_t * d = decoder->method_state;
+  unsigned i;
+  if (!d || d->state != ST_END || d->cnt == 0) {
+    return 0;
+  }
+  for (i = 0; i < d->cnt / 8u; ++i) {
+    d->left[i] = (uint8_t)(d->buf >> (56u - 8u * i));
+  }
+  *out_bytes = d->left;
+  return d->cnt / 8u;
+}
+
 gcomp_status_t bzip2_decoder_init(gcomp_registry_t * registry,
     gcomp_options_t * options, gcomp_decoder_t * decoder) {
   const gcomp_allocator_t * alloc;
@@ -765,7 +795,12 @@ gcomp_status_t bzip2_decoder_init(gcomp_registry_t * registry,
   d->max_mem = gcomp_limits_read_memory_max(options, 0);
   d->max_ratio = gcomp_limits_read_expansion_ratio_max(
       options, GCOMP_BZIP2_MAX_EXPANSION_RATIO);
+  d->concat = 1;
+  if (options) {
+    (void)gcomp_options_get_bool(options, "bzip2.concat", &d->concat);
+  }
   decoder->method_state = d;
+  decoder->unconsumed_fn = bzip2_decoder_unconsumed;
   return GCOMP_OK;
 }
 
@@ -847,6 +882,9 @@ gcomp_status_t bzip2_decoder_finish(
   }
   if (d->state == ST_STREAM_HEADER && d->cnt == 0 && d->streams_done > 0) {
     return GCOMP_OK;
+  }
+  if (d->state == ST_END) {
+    return GCOMP_OK; /* what follows is the caller's: see bzip2_decoder_unconsumed() */
   }
   return corrupt(d, "bzip2: truncated stream");
 }
