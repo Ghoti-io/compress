@@ -474,7 +474,7 @@ TESTFLAGS_PC := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --l
 # wrong to reject in an instrumented one. Spelled as text's TEST_GATES is.
 TEST_GATES ?= check-symbols check-clean-guard check-aliasing check-test-build check-stamps \
 	check-oracle-coverage \
-	check-san-report
+	check-san-report check-sanitizer-build
 
 
 # Valgrind flags (exclude "still reachable" as it's not a leak)
@@ -894,7 +894,7 @@ FUZZ_DEPFILES := $(patsubst fuzz/%.c,$(APP_DIR)/fuzz/%.d,$(FUZZ_SOURCES))
 .PHONY: fuzz-reduce-decoder fuzz-reduce-encoder fuzz-reduce-roundtrip
 .PHONY: fuzz-lzma2-decoder fuzz-lzma2-encoder fuzz-lzma2-roundtrip
 # Sanitizer commands
-.PHONY: test-asan test-asan-quiet test-ubsan sanitizer-help
+.PHONY: test-asan test-asan-quiet test-ubsan sanitizer-help check-sanitizer-build
 .PHONY: test-tsan test-tsan-quiet test-tsan-threads
 watch: ## Watch the file directory for changes and compile the target
 	@while true; do \
@@ -3575,6 +3575,25 @@ ifeq ($(OS_NAME), Linux)
 else
 	@printf "\033[0;31m\nSanitizer builds are currently only supported on Linux\n\033[0m\n"
 	@exit 1
+endif
+
+# The sanitizer trees are built with their own flags (-O1 and the
+# instrumentation for ASan+UBSan, -fsanitize=thread for TSan), and with
+# -Werror a warning that only those flags raise fails test-asan or test-tsan
+# while `make test` passes, and would go unseen until someone ran the
+# sanitizer target, because nothing else builds those trees. So `make test`
+# builds every ASan+UBSan and ThreadSanitizer test program (each tree's
+# instrumented library objects and its link, the test helper, the test objects
+# and the test links) without running them: running is test-asan's and
+# test-tsan's job. Linux only, where both sanitizers are part of the
+# toolchain.
+check-sanitizer-build: ## Fail if the ASan+UBSan or ThreadSanitizer test programs stop building
+ifeq ($(OS_NAME), Linux)
+check-sanitizer-build: $(ASAN_APP_DIR)/$(ASAN_TARGET) $(ASAN_TEST_EXECUTABLES) \
+		$(TSAN_APP_DIR)/$(TSAN_TARGET) $(TSAN_TEST_EXECUTABLES)
+	@printf 'The ASan+UBSan and ThreadSanitizer test programs build.\n'
+else
+	@printf 'check-sanitizer-build: skipped (Linux only)\n'
 endif
 
 sanitizer-help: ## Show sanitizer build help
