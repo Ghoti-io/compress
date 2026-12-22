@@ -891,6 +891,7 @@ FUZZ_DEPFILES := $(patsubst fuzz/%.c,$(APP_DIR)/fuzz/%.d,$(FUZZ_SOURCES))
 .PHONY: fuzz-deflate64-decoder fuzz-deflate64-encoder fuzz-deflate64-roundtrip
 .PHONY: fuzz-shrink-decoder fuzz-shrink-encoder fuzz-shrink-roundtrip
 .PHONY: fuzz-implode-decoder fuzz-implode-encoder fuzz-implode-roundtrip
+.PHONY: fuzz-ppmd-decoder fuzz-ppmd-encoder fuzz-ppmd-roundtrip
 .PHONY: fuzz-reduce-decoder fuzz-reduce-encoder fuzz-reduce-roundtrip
 .PHONY: fuzz-lzma2-decoder fuzz-lzma2-encoder fuzz-lzma2-roundtrip
 # Sanitizer commands
@@ -1047,6 +1048,7 @@ fuzz-help: ## Show fuzzing help and instructions
 	@printf "    make fuzz-deflate64-decoder - Run deflate64 decoder fuzzer (also -encoder, -roundtrip)\n"
 	@printf "    make fuzz-shrink-decoder - Run shrink decoder fuzzer (also -encoder, -roundtrip)\n"
 	@printf "    make fuzz-implode-decoder - Run implode decoder fuzzer (also -encoder, -roundtrip)\n"
+	@printf "    make fuzz-ppmd-decoder    - Run ppmd decoder fuzzer (also -encoder, -roundtrip)\n"
 	@printf "    make fuzz-reduce-decoder - Run reduce decoder fuzzer (also -encoder, -roundtrip)\n"
 	@printf "\n"
 	@printf "Workflow:\n"
@@ -1766,6 +1768,51 @@ fuzz-implode-roundtrip: $(APP_DIR)/fuzz/fuzz_implode_roundtrip$(EXE_EXTENSION)
 		printf 'Hello' > fuzz/corpus/implode_roundtrip/hello.bin; \
 	fi
 	$(AFL_RUN_ENV) afl-fuzz -m $(AFL_MEM_LIMIT) $(AFL_TIME_FLAG) -i fuzz/corpus/implode_roundtrip -o fuzz/findings/implode_roundtrip -- $(APP_DIR)/fuzz/fuzz_implode_roundtrip$(EXE_EXTENSION)
+
+fuzz-ppmd-decoder: ## Run ppmd decoder fuzzer (Ctrl+C to stop)
+fuzz-ppmd-decoder: $(APP_DIR)/fuzz/fuzz_ppmd_decoder$(EXE_EXTENSION)
+	@printf "\033[0;32m\n"
+	@printf "#########################################\n"
+	@printf "### Running ppmd Decoder Fuzzer     ###\n"
+	@printf "#########################################\n"
+	@printf "\033[0m\n"
+	@mkdir -p fuzz/findings/ppmd_decoder
+	@if [ ! -d fuzz/corpus/ppmd_decoder ] || [ -z "$$(ls -A fuzz/corpus/ppmd_decoder 2>/dev/null)" ]; then \
+		printf "\033[0;33mWarning: No seed corpus found. Creating minimal seed...\033[0m\n"; \
+		mkdir -p fuzz/corpus/ppmd_decoder; \
+		printf '\x18\x04\x00abcde' > fuzz/corpus/ppmd_decoder/empty.bin; \
+	fi
+	$(AFL_RUN_ENV) afl-fuzz -m $(AFL_MEM_LIMIT) $(AFL_TIME_FLAG) -i fuzz/corpus/ppmd_decoder -o fuzz/findings/ppmd_decoder -- $(APP_DIR)/fuzz/fuzz_ppmd_decoder$(EXE_EXTENSION)
+
+fuzz-ppmd-encoder: ## Run ppmd encoder fuzzer (Ctrl+C to stop)
+fuzz-ppmd-encoder: $(APP_DIR)/fuzz/fuzz_ppmd_encoder$(EXE_EXTENSION)
+	@printf "\033[0;32m\n"
+	@printf "#########################################\n"
+	@printf "### Running ppmd Encoder Fuzzer     ###\n"
+	@printf "#########################################\n"
+	@printf "\033[0m\n"
+	@mkdir -p fuzz/findings/ppmd_encoder
+	@if [ ! -d fuzz/corpus/ppmd_encoder ] || [ -z "$$(ls -A fuzz/corpus/ppmd_encoder 2>/dev/null)" ]; then \
+		printf "\033[0;33mWarning: No seed corpus found. Creating minimal seed...\033[0m\n"; \
+		mkdir -p fuzz/corpus/ppmd_encoder; \
+		printf 'Hello' > fuzz/corpus/ppmd_encoder/hello.bin; \
+	fi
+	$(AFL_RUN_ENV) afl-fuzz -m $(AFL_MEM_LIMIT) $(AFL_TIME_FLAG) -i fuzz/corpus/ppmd_encoder -o fuzz/findings/ppmd_encoder -- $(APP_DIR)/fuzz/fuzz_ppmd_encoder$(EXE_EXTENSION)
+
+fuzz-ppmd-roundtrip: ## Run ppmd roundtrip fuzzer (Ctrl+C to stop)
+fuzz-ppmd-roundtrip: $(APP_DIR)/fuzz/fuzz_ppmd_roundtrip$(EXE_EXTENSION)
+	@printf "\033[0;32m\n"
+	@printf "#########################################\n"
+	@printf "### Running ppmd Roundtrip Fuzzer   ###\n"
+	@printf "#########################################\n"
+	@printf "\033[0m\n"
+	@mkdir -p fuzz/findings/ppmd_roundtrip
+	@if [ ! -d fuzz/corpus/ppmd_roundtrip ] || [ -z "$$(ls -A fuzz/corpus/ppmd_roundtrip 2>/dev/null)" ]; then \
+		printf "\033[0;33mWarning: No seed corpus found. Creating minimal seed...\033[0m\n"; \
+		mkdir -p fuzz/corpus/ppmd_roundtrip; \
+		printf 'Hello' > fuzz/corpus/ppmd_roundtrip/hello.bin; \
+	fi
+	$(AFL_RUN_ENV) afl-fuzz -m $(AFL_MEM_LIMIT) $(AFL_TIME_FLAG) -i fuzz/corpus/ppmd_roundtrip -o fuzz/findings/ppmd_roundtrip -- $(APP_DIR)/fuzz/fuzz_ppmd_roundtrip$(EXE_EXTENSION)
 
 fuzz-reduce-decoder: ## Run reduce decoder fuzzer (Ctrl+C to stop)
 fuzz-reduce-decoder: $(APP_DIR)/fuzz/fuzz_reduce_decoder$(EXE_EXTENSION)

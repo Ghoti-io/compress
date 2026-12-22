@@ -191,7 +191,8 @@ The buffer belongs to the caller and is freed with `gcomp_buffer_free()`, which
 uses the registry's allocator — the same one that allocated it. Pass the same
 registry you passed in, or `NULL` for the default in both.
 
-Encoding takes the bound, allocates it, and trims. Decoding takes a content
+Encoding takes the bound, allocates it, and trims; a method that has no bound
+(`lzma`, `ppmd7`, `ppmd8`) gets a buffer that grows instead. Decoding takes a content
 size from the header where one is offered, treats it as a hint rather than a
 promise, and otherwise grows by doubling.
 

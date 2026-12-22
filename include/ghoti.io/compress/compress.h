@@ -321,7 +321,8 @@ GCOMP_API gcomp_status_t gcomp_detect(const void * input, size_t input_size,
  *
  * The same as gcomp_encode_buffer(), without having to size the output first:
  * it takes gcomp_encode_bound()'s answer, allocates that, encodes, and gives
- * back a buffer trimmed to what was actually written.
+ * back a buffer trimmed to what was actually written. For a method that has no
+ * bound (lzma, ppmd7, ppmd8) the buffer grows as the encoder fills it.
  *
  * The buffer belongs to the caller and must be released with
  * gcomp_buffer_free(), passing the same registry - it is allocated with that

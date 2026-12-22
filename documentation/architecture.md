@@ -124,7 +124,7 @@ The following are used only inside the library and are **not** part of the publi
 
 ### Method Layer
 
-Each compression method (deflate, deflate64, shrink, reduce, implode, gzip, zlib, LZ4, LZW, RLE, zstd, brotli, lzma, lzma2, bzip2, xz, and the delta and bcj filters) implements the `gcomp_method_t` interface:
+Each compression method (deflate, deflate64, shrink, reduce, implode, ppmd7, ppmd8, gzip, zlib, LZ4, LZW, RLE, zstd, brotli, lzma, lzma2, bzip2, xz, and the delta and bcj filters) implements the `gcomp_method_t` interface:
 
 ```c
 struct gcomp_method_s {
@@ -525,6 +525,7 @@ compress/
 │   ├── shrink.h                  # shrink registration
 │   ├── reduce.h                  # reduce registration
 │   ├── implode.h                 # implode registration
+│   ├── ppmd.h                    # ppmd7 and ppmd8 registration
 │   ├── gzip.h                    # Gzip-specific API
 │   ├── lz4.h                     # LZ4-specific API
 │   ├── lzw.h                     # LZW-specific API
@@ -594,6 +595,10 @@ compress/
 │       │   └── shrink.c          # LZW with partial clearing: decoder, encoder, registration
 │       ├── reduce/
 │       │   └── reduce.c          # Follower sets and the marker byte
+│       ├── ppmd/
+│       │   ├── ppmd_model_body.h # The model and its arena, included once per variant
+│       │   ├── ppmd_codec_body.h # Range coders and the streaming layer, likewise
+│       │   └── ppmd7.c, ppmd8.c  # Variant H and variant I: schema and registration
 │       ├── implode/
 │       │   └── implode.c         # Shannon-Fano trees over a sliding dictionary
 │       ├── xz/

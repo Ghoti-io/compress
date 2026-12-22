@@ -78,6 +78,83 @@ void gcomp_buffer_free(gcomp_registry_t * registry, void * data) {
   gcomp_free(alloc, data);
 }
 
+/**
+ * @brief Encode into a buffer that grows, for a method that gives no bound.
+ *
+ * lzma and the PPMd methods have none: their worst cases are many times the
+ * input and no input gets near them.
+ */
+static gcomp_status_t encode_growing(gcomp_registry_t * registry,
+    const gcomp_allocator_t * alloc, const char * method_name,
+    gcomp_options_t * options, const void * input_data, size_t input_size,
+    uint8_t ** buf_out, size_t * capacity_out, size_t * written_out) {
+  gcomp_encoder_t * encoder = NULL;
+  gcomp_status_t s =
+      gcomp_encoder_create(registry, method_name, options, &encoder);
+  if (s != GCOMP_OK) {
+    return s;
+  }
+  // Most input shrinks; an eighth over it covers most of what does not.
+  size_t capacity = GCOMP_ALLOC_MIN_CAPACITY;
+  if (input_size > capacity) {
+    capacity = input_size;
+  }
+  if (capacity <= SIZE_MAX - capacity / 8u) {
+    capacity += capacity / 8u;
+  }
+  uint8_t * buf = gcomp_malloc(alloc, capacity);
+  if (!buf) {
+    gcomp_encoder_destroy(encoder);
+    return GCOMP_ERR_MEMORY;
+  }
+  gcomp_buffer_t in = {(void *)(uintptr_t)input_data, input_size, 0};
+  gcomp_buffer_t out = {buf, capacity, 0};
+  for (;;) {
+    const size_t in_before = in.used;
+    const size_t out_before = out.used;
+    if (in.used < in.size) {
+      s = gcomp_encoder_update(encoder, &in, &out);
+      if (s != GCOMP_OK) {
+        break;
+      }
+      if (out.used < out.size) {
+        if (in.used == in_before && out.used == out_before) {
+          s = GCOMP_ERR_INTERNAL;
+          break;
+        }
+        continue;
+      }
+    }
+    else {
+      s = gcomp_encoder_finish(encoder, &out);
+      if (s != GCOMP_ERR_LIMIT) {
+        break;
+      }
+    }
+    if (out.size > SIZE_MAX / 2u) {
+      s = GCOMP_ERR_LIMIT;
+      break;
+    }
+    uint8_t * grown = gcomp_realloc(alloc, buf, out.size * 2u);
+    if (!grown) {
+      s = GCOMP_ERR_MEMORY;
+      break;
+    }
+    buf = grown;
+    out.data = grown;
+    out.size *= 2u;
+  }
+  gcomp_encoder_destroy(encoder);
+  if (s != GCOMP_OK) {
+    gcomp_free(alloc, buf);
+    return s;
+  }
+  *buf_out = buf;
+  *capacity_out = out.size;
+  *written_out = out.used;
+  return GCOMP_OK;
+}
+
 gcomp_status_t gcomp_encode_alloc(gcomp_registry_t * registry,
     const char * method_name, gcomp_options_t * options,
     const void * input_data, size_t input_size, void ** data_out,
@@ -102,24 +179,34 @@ gcomp_status_t gcomp_encode_alloc(gcomp_registry_t * registry,
   size_t bound = 0;
   gcomp_status_t s =
       gcomp_encode_bound(registry, method_name, options, input_size, &bound);
-  if (s != GCOMP_OK) {
-    return s;
-  }
-  // gcomp_encode_buffer() refuses a zero capacity, and a format that writes
-  // nothing for an empty input would otherwise land there.
-  size_t capacity = bound ? bound : 1u;
-
-  uint8_t * buf = gcomp_malloc(alloc, capacity);
-  if (!buf) {
-    return GCOMP_ERR_MEMORY;
-  }
-
+  uint8_t * buf = NULL;
+  size_t capacity = 0;
   size_t written = 0;
-  s = gcomp_encode_buffer(registry, method_name, options, input_data,
-      input_size, buf, capacity, &written);
-  if (s != GCOMP_OK) {
-    gcomp_free(alloc, buf);
+  if (s == GCOMP_ERR_UNSUPPORTED) {
+    // No such method, or one without a bound: creating the encoder tells.
+    s = encode_growing(registry, alloc, method_name, options, input_data,
+        input_size, &buf, &capacity, &written);
+    if (s != GCOMP_OK) {
+      return s;
+    }
+  }
+  else if (s != GCOMP_OK) {
     return s;
+  }
+  else {
+    // gcomp_encode_buffer() refuses a zero capacity, and a format that writes
+    // nothing for an empty input would otherwise land there.
+    capacity = bound ? bound : 1u;
+    buf = gcomp_malloc(alloc, capacity);
+    if (!buf) {
+      return GCOMP_ERR_MEMORY;
+    }
+    s = gcomp_encode_buffer(registry, method_name, options, input_data,
+        input_size, buf, capacity, &written);
+    if (s != GCOMP_OK) {
+      gcomp_free(alloc, buf);
+      return s;
+    }
   }
 
   // Give back the slack.  A bound is a worst case, and on data that compresses

@@ -7,8 +7,7 @@
  *
  * A successful run of an operation makes some number of allocations, N.  This
  * counts N, then runs the same operation N more times, failing allocation 1,
- * then 2, and so on.  Each run must do one of two things (CONVENTIONS.md
- * section 5):
+ * then 2, and so on.  Each run must do one of two things:
  *
  * - finish, with output that round-trips; or
  * - return ::GCOMP_ERR_MEMORY.
@@ -52,6 +51,7 @@
 #include <ghoti.io/compress/xz.h>
 #include <ghoti.io/compress/deflate64.h>
 #include <ghoti.io/compress/implode.h>
+#include <ghoti.io/compress/ppmd.h>
 #include <ghoti.io/compress/reduce.h>
 #include <ghoti.io/compress/shrink.h>
 #include <ghoti.io/compress/zstd.h>
@@ -209,6 +209,12 @@ gcomp_status_t register_all(gcomp_registry_t * reg) {
     return s;
   }
   if ((s = gcomp_method_implode_register(reg)) != GCOMP_OK) {
+    return s;
+  }
+  if ((s = gcomp_method_ppmd7_register(reg)) != GCOMP_OK) {
+    return s;
+  }
+  if ((s = gcomp_method_ppmd8_register(reg)) != GCOMP_OK) {
     return s;
   }
   if ((s = gcomp_method_reduce_register(reg)) != GCOMP_OK) {
@@ -1012,6 +1018,19 @@ void add_scenarios(std::vector<Scenario> & out) {
   out.push_back({"reduce/reset", "reduce", rd_opts(text.size(), 2), text,
       Mode::ResetReuse, false});
 
+  // PPMd takes its state, its arena and, encoding, an output buffer that grows.
+  for (const char * m : {"ppmd7", "ppmd8"}) {
+    auto pp = [m](gcomp_options_t * o) {
+      gcomp_options_set_uint64(
+          o, (std::string(m) + ".memory_size").c_str(), 65536);
+    };
+    out.push_back({"ppmd/text", m, pp, text, Mode::StreamingTiny, true});
+    out.push_back({"ppmd/random", m, pp, rnd, Mode::StreamingTiny, false});
+    out.push_back({"ppmd/buffer", m, pp, mixed, Mode::Buffer, false});
+    out.push_back({"ppmd/reset", m, pp, text, Mode::ResetReuse, false});
+    out.push_back({"ppmd/empty", m, pp, empty, Mode::StreamingTiny, true});
+  }
+
   // xz makes a chain of lzma2 and its filters, so it allocates through four
   // methods and the container's own index; a failure in any of them has to come
   // back as an error, whatever block it falls in.
@@ -1130,6 +1149,12 @@ TEST(AllocFailure, Shrink) {
 }
 TEST(AllocFailure, Implode) {
   sweep_method("implode");
+}
+TEST(AllocFailure, Ppmd7) {
+  sweep_method("ppmd7");
+}
+TEST(AllocFailure, Ppmd8) {
+  sweep_method("ppmd8");
 }
 TEST(AllocFailure, Reduce) {
   sweep_method("reduce");

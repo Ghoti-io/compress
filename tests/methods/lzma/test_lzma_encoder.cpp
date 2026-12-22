@@ -833,20 +833,20 @@ TEST_F(LzmaEncoderTest, TheBoundCoversEveryStreamAndOnlyLzma2HasOne) {
   size_t bound = 0;
   EXPECT_EQ(gcomp_encode_bound(registry_, "lzma", nullptr, 100, &bound),
       GCOMP_ERR_UNSUPPORTED);
-  /* The allocating helper rides on the bound, so it works for lzma2 only. */
+  /* The allocating helper works for both: it uses the bound when there is one
+     and grows its buffer when there is not. */
   const Bytes data = words(5000);
-  void * out = nullptr;
-  size_t out_size = 0;
-  EXPECT_EQ(gcomp_encode_alloc(registry_, "lzma", nullptr, data.data(),
-                data.size(), &out, &out_size),
-      GCOMP_ERR_UNSUPPORTED);
-  ASSERT_EQ(gcomp_encode_alloc(registry_, "lzma2", nullptr, data.data(),
-                data.size(), &out, &out_size),
-      GCOMP_OK);
-  Bytes z((uint8_t *)out, (uint8_t *)out + out_size), back;
-  ASSERT_EQ(Decode("lzma2", z, back, z.size(), 1 << 16), GCOMP_OK);
-  EXPECT_EQ(back, data);
-  gcomp_buffer_free(registry_, out);
+  for (const char * method : {"lzma", "lzma2"}) {
+    void * out = nullptr;
+    size_t out_size = 0;
+    ASSERT_EQ(gcomp_encode_alloc(registry_, method, nullptr, data.data(),
+                  data.size(), &out, &out_size),
+        GCOMP_OK);
+    Bytes z((uint8_t *)out, (uint8_t *)out + out_size), back;
+    gcomp_buffer_free(registry_, out);
+    ASSERT_EQ(Decode(method, z, back, z.size(), 1 << 16), GCOMP_OK);
+    EXPECT_EQ(back, data);
+  }
 }
 
 /**

@@ -26,7 +26,7 @@
  * `gcomp_stream_create` becomes `ghotiio_compress_dev_gcomp_stream_create` by
  * the time the compiler sees it.  A program keeps writing the short name; two
  * builds of this library with different BRANCH values produce disjoint symbol
- * sets and can be loaded into one process.  See CONVENTIONS.md section 4.
+ * sets and can be loaded into one process.
  *
  * This is one file rather than a block per header on purpose.  A rename must
  * be seen before any declaration that uses the name, and an internal header
@@ -182,6 +182,8 @@
 #define gcomp_method_deflate64_register GHOTIIO_COMPRESS(gcomp_method_deflate64_register)
 #define gcomp_method_shrink_register GHOTIIO_COMPRESS(gcomp_method_shrink_register)
 #define gcomp_method_implode_register GHOTIIO_COMPRESS(gcomp_method_implode_register)
+#define gcomp_method_ppmd7_register GHOTIIO_COMPRESS(gcomp_method_ppmd7_register)
+#define gcomp_method_ppmd8_register GHOTIIO_COMPRESS(gcomp_method_ppmd8_register)
 #define gcomp_method_reduce_register GHOTIIO_COMPRESS(gcomp_method_reduce_register)
 #define gcomp_method_lzma_register GHOTIIO_COMPRESS(gcomp_method_lzma_register)
 #define gcomp_method_lzma2_register GHOTIIO_COMPRESS(gcomp_method_lzma2_register)

@@ -604,6 +604,7 @@ int main(void) {
         {"shrink", "shrink_"},
         {"implode", "implode_"},
         {"reduce", "reduce_"},
+        {"ppmd7", "ppmd_"},
     };
 
     gcomp_registry_t * registry = gcomp_registry_default();
