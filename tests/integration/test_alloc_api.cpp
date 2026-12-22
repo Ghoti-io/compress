@@ -391,11 +391,6 @@ TEST(AllocApi, OutputExactlyAtTheCeilingSucceeds) {
     const std::vector<uint8_t> input = text_like(n);
 
     for (const char * method : kMethods) {
-      // lzma streams end with a marker, and its decoder asks for room before
-      // it looks for one, so a buffer that is exactly full reads as too small.
-      if (std::strcmp(method, "lzma") == 0) {
-        continue;
-      }
       void * enc = nullptr;
       size_t enc_len = 0;
       ASSERT_EQ(gcomp_encode_alloc(nullptr, method, nullptr, input.data(),

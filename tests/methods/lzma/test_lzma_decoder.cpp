@@ -601,6 +601,80 @@ TEST_F(LzmaDecoderTest, ReadsADictionaryResetInTheMiddle) {
   }
 }
 
+/* A marker writes nothing, so a buffer the data fills exactly is big enough.
+ * One that is a byte short is not, and saying so must lose nothing: whatever
+ * the next symbol was, it is still there when there is room. What follows the
+ * stream is not the decoder's, and is not taken. */
+TEST_F(LzmaDecoderTest, FindsTheEndMarkerWithTheOutputExactlyFull) {
+  const Bytes data = words(3000);
+  for (size_t n = 0; n <= data.size(); n += n < 200 ? 1 : 97) {
+    const Bytes want(data.begin(), data.begin() + (std::ptrdiff_t)n);
+    Bytes in = lzmaref::alone_encode(want, lzmaref::options(6));
+    const size_t stream = in.size();
+    in.insert(in.end(), 40, 0xA5);
+    for (size_t in_chunk : {(size_t)1, in.size()}) {
+      for (size_t first : {n, n ? n - 1 : 0, n / 2}) {
+        SCOPED_TRACE(testing::Message() << "n " << n << " in_chunk " << in_chunk
+                                        << " first " << first);
+        gcomp_decoder_t * dec = nullptr;
+        ASSERT_EQ(gcomp_decoder_create(registry_, "lzma", nullptr, &dec),
+            GCOMP_OK);
+        Bytes out(n + 1);
+        gcomp_buffer_t o = {out.data(), first, 0};
+        size_t pos = 0;
+        gcomp_status_t s = GCOMP_OK;
+        /* Until a call takes no input and writes nothing. */
+        auto feed = [&]() {
+          for (;;) {
+            gcomp_buffer_t i = {const_cast<uint8_t *>(in.data()) + pos,
+                std::min(in_chunk, in.size() - pos), 0};
+            const size_t before = o.used;
+            s = gcomp_decoder_update(dec, &i, &o);
+            pos += i.used;
+            if (s != GCOMP_OK || (i.used == 0 && o.used == before)) {
+              return;
+            }
+          }
+        };
+        feed();
+        ASSERT_EQ(s, GCOMP_OK);
+        ASSERT_EQ(o.used, first);
+        if (first < n) {
+          EXPECT_EQ(gcomp_decoder_finish(dec, &o), GCOMP_ERR_LIMIT);
+          o.size = n;
+          feed();
+          ASSERT_EQ(s, GCOMP_OK);
+        }
+        EXPECT_EQ(pos, stream);
+        EXPECT_EQ(gcomp_decoder_finish(dec, &o), GCOMP_OK);
+        EXPECT_EQ(o.used, n);
+        out.resize(n);
+        EXPECT_EQ(out, want);
+        gcomp_decoder_destroy(dec);
+        if (HasFailure()) {
+          return;
+        }
+      }
+    }
+  }
+}
+
+/* With the output full and the marker cut short, the stream is truncated; the
+ * full buffer is not what is wrong with it. */
+TEST_F(LzmaDecoderTest, ACutEndMarkerIsTruncationEvenWithTheOutputFull) {
+  const Bytes data = words(3000);
+  const Bytes in = lzmaref::alone_encode(data, lzmaref::options(6));
+  Bytes out(data.size());
+  size_t written = 0;
+  ASSERT_EQ(gcomp_decode_buffer(registry_, "lzma", nullptr, in.data(),
+                in.size(), out.data(), out.size(), &written),
+      GCOMP_OK);
+  EXPECT_EQ(written, data.size());
+  EXPECT_EQ(gcomp_decode_buffer(registry_, "lzma", nullptr, in.data(),
+                in.size() - 1, out.data(), out.size(), &written),
+      GCOMP_ERR_CORRUPT);
+}
+
 TEST_F(LzmaDecoderTest, EveryTruncationIsAnErrorAndNeverACrash) {
   const Bytes data = mixed(3000);
   for (const char * method : {"lzma", "lzma2"}) {

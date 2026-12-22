@@ -585,6 +585,10 @@ static void parse(lzma_dec_t * d, lzma_rc_t * rc, lzma_sym_t * s, int dry) {
   *rc = local;
 }
 
+static inline int is_end_marker(const lzma_sym_t * s) {
+  return s->kind == SYM_MATCH && s->dist == LZMA_EOS_DISTANCE;
+}
+
 /* ---- the fast loop ------------------------------------------------------ */
 
 /* Copy n (at least 2) bytes between regions that do not overlap, with fixed
@@ -847,6 +851,10 @@ static lzma_run_t core_fail(lzma_dec_t * d, const char * msg) {
  * staged: a match that does not fit is parked in remain_len and finished first
  * on the next call.
  *
+ * A full output does not by itself mean more room is wanted: the end marker
+ * writes nothing. Where one is allowed, the next symbol is read dry, and if it
+ * is something else it waits in `carry` and room is asked for.
+ *
  * With `eos_only` set and `produce_max` spent, the next symbol must be the end
  * marker. That is the case a stream with a declared size and a marker both:
  * the spec says the marker may follow, so a range coder that is not at zero
@@ -885,6 +893,7 @@ static lzma_run_t core_run(lzma_dec_t * d, const uint8_t ** inp,
     lzma_rc_t rc;
     uint8_t tmp[LZMA_REQUIRED_INPUT_MAX];
     size_t avail;
+    int full; /* no room, so nothing but the end marker may be taken */
 
     if (d->remain_len != 0 && left != 0 && room != 0) {
       size_t n = d->remain_len;
@@ -916,13 +925,14 @@ static lzma_run_t core_run(lzma_dec_t * d, const uint8_t ** inp,
       result = RUN_LIMIT;
       goto done;
     }
-    if (left != 0 && room == 0) {
+    full = left != 0 && room == 0;
+    if (full && (!allow_eos || d->remain_len != 0)) {
       result = RUN_NEED_OUTPUT;
       goto done;
     }
 
     avail = (size_t)(in_end - in);
-    if (d->carry_len == 0 && d->remain_len == 0 &&
+    if (!full && d->carry_len == 0 && d->remain_len == 0 &&
         avail >= LZMA_REQUIRED_INPUT_MAX) {
       /* The fast loop takes as many whole symbols as it can. If it has
        * handed one back it is applied below, as if just parsed; if it only
@@ -940,7 +950,7 @@ static lzma_run_t core_run(lzma_dec_t * d, const uint8_t ** inp,
         continue;
       }
     }
-    if (d->carry_len == 0 && avail >= LZMA_REQUIRED_INPUT_MAX) {
+    if (!full && d->carry_len == 0 && avail >= LZMA_REQUIRED_INPUT_MAX) {
       rc.range = d->range;
       rc.code = d->code;
       rc.in = in;
@@ -980,6 +990,18 @@ static lzma_run_t core_run(lzma_dec_t * d, const uint8_t ** inp,
         result = RUN_NEED_INPUT;
         goto done;
       }
+      if (full && !is_end_marker(&s)) {
+        /* Its bytes are kept, and none past them, so that finish(), which is
+         * given no input, can tell a short buffer from a cut stream. */
+        used = (size_t)(rc.in - tmp);
+        if (used > d->carry_len) {
+          memcpy(d->carry, tmp, used);
+          in += used - d->carry_len;
+          d->carry_len = (unsigned)used;
+        }
+        result = RUN_NEED_OUTPUT;
+        goto done;
+      }
       rc.range = d->range;
       rc.code = d->code;
       rc.in = tmp;
@@ -1003,7 +1025,7 @@ static lzma_run_t core_run(lzma_dec_t * d, const uint8_t ** inp,
     d->code = rc.code;
 
   apply:
-    if (left == 0 && !(s.kind == SYM_MATCH && s.dist == LZMA_EOS_DISTANCE)) {
+    if (left == 0 && !is_end_marker(&s)) {
       /* The declared size is spent and the stream goes on with something
        * other than the marker that may follow it. */
       result = core_fail(d, "lzma: data continues past the declared size");
