@@ -678,6 +678,7 @@ typedef struct xz_mjob_s {
   size_t in_n, in_cap;
   uint8_t * out;
   uint64_t unc;
+  uint64_t room; /* what out holds: less than unc when the output limit is nearer */
   uint8_t sum[32];    /* the check of what was decoded */
   uint8_t expect[32]; /* the check the file holds */
   uint64_t unpadded;
@@ -700,6 +701,7 @@ typedef struct xz_mt {
   uint8_t w_hdr[6];
   unsigned w_have, w_need;
   uint64_t w_body, w_unc;
+  uint64_t claimed; /* what every block sent to a worker says it makes */
   int fatal; /* a failure from a job or the caller's limits: not to be held */
   /* an error held until the blocks before it are out */
   gcomp_status_t d_status;
@@ -744,9 +746,26 @@ static int mjob_run(void * ctx) {
   view.size = j->in_n;
   view.used = 0;
   ob.data = j->out;
-  ob.size = (size_t)j->unc;
+  ob.size = (size_t)j->room;
   ob.used = 0;
   s = xz_chain_update(&chain, &view, &ob);
+  if (s == GCOMP_OK && j->room < j->unc) {
+    /* As far as the output limit. The caller has that much and then the limit,
+     * so there is no end of the block to look at and no check to make. */
+    if (ob.used < ob.size) {
+      s = xz_chain_finish(&chain, &ob);
+    }
+    s = (s == GCOMP_OK || s == GCOMP_ERR_LIMIT) && ob.used == ob.size
+        ? GCOMP_OK
+        : GCOMP_ERR_CORRUPT;
+    if (s != GCOMP_OK) {
+      snprintf(j->detail, sizeof(j->detail), "%s",
+          chain.detail[0] ? chain.detail : "a block's data is invalid");
+    }
+    xz_chain_clear(&chain);
+    j->status = s;
+    return (int)s;
+  }
   if (s == GCOMP_OK && !xz_chain_first_done(&chain)) {
     s = GCOMP_ERR_CORRUPT; /* the data stopped before the LZMA2 stream did */
   }
@@ -822,6 +841,7 @@ static void mt_reset(xz_dec_t * st) {
   }
   m->pend = m->cur = m->sealing = NULL;
   m->w_state = 0;
+  m->claimed = 0;
   m->fatal = 0;
 }
 
@@ -1034,7 +1054,24 @@ static gcomp_status_t mt_submit(xz_dec_t * st) {
         "xz: a block of this size cannot be decoded with threads.count above "
         "one; use one thread or a smaller block size");
   }
-  j->out = gcomp_malloc(st->alloc, j->unc ? (size_t)j->unc : 1u);
+  /* The room for a block is made before any of it is decoded, and all that says
+   * how much is the chunk headers: seven bytes may claim 2 MiB. So the claim is
+   * held to the limits here, before it costs anything: a ratio the caller does not
+   * allow is an error once the blocks before this one have gone out, and output
+   * past the caller's limit gets no room, since it would not be delivered. */
+  if (gcomp_limits_check_expansion_ratio(
+          st->in_total, m->claimed + j->unc, st->max_ratio) != GCOMP_OK) {
+    return DFAIL(
+        st, GCOMP_ERR_LIMIT, "xz: expansion ratio exceeds the limit");
+  }
+  j->room = j->unc;
+  if (st->max_out != 0) {
+    const uint64_t left =
+        m->claimed < st->max_out ? st->max_out - m->claimed : 0;
+    j->room = j->unc < left ? j->unc : left;
+  }
+  m->claimed += j->unc;
+  j->out = gcomp_malloc(st->alloc, j->room ? (size_t)j->room : 1u);
   if (!j->out) {
     m->fatal = 1;
     return DFAIL(st, GCOMP_ERR_MEMORY, "xz: out of memory for a block");

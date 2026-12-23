@@ -157,6 +157,13 @@ public:
     return total;
   }
 
+  /// The most bytes that were allocated at one time. A block being moved by
+  /// realloc is counted once, at its new size.
+  size_t peak_bytes() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return peak_;
+  }
+
   /**
    * @brief Clear the counter and the injection settings.
    *
@@ -200,6 +207,7 @@ private:
     void * p = std::malloc(size ? size : 1);
     if (p) {
       live_[p] = size;
+      grew(size);
     }
     return p;
   }
@@ -219,6 +227,7 @@ private:
     void * p = std::calloc(total ? total : 1, 1);
     if (p) {
       live_[p] = total;
+      grew(total);
     }
     return p;
   }
@@ -229,12 +238,16 @@ private:
       // A failed realloc leaves the original block valid and live.
       return nullptr;
     }
+    const auto old = live_.find(ptr);
+    const size_t was = old == live_.end() ? 0 : old->second;
     void * p = std::realloc(ptr, size ? size : 1);
     if (p) {
-      if (ptr && p != ptr) {
+      if (ptr) {
+        now_ -= was;
         live_.erase(ptr);
       }
       live_[p] = size;
+      grew(size);
     }
     return p;
   }
@@ -244,8 +257,19 @@ private:
       return;
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    live_.erase(ptr);
+    const auto old = live_.find(ptr);
+    if (old != live_.end()) {
+      now_ -= old->second;
+      live_.erase(old);
+    }
     std::free(ptr);
+  }
+
+  void grew(size_t size) {
+    now_ += size;
+    if (now_ > peak_) {
+      peak_ = now_;
+    }
   }
 
   static void * malloc_thunk(void * ctx, size_t size) {
@@ -267,6 +291,8 @@ private:
   gcomp_allocator_t allocator_{};
   mutable std::mutex mutex_;
   std::unordered_map<void *, size_t> live_;
+  size_t now_ = 0;
+  size_t peak_ = 0;
   size_t calls_ = 0;
   size_t injected_ = 0;
   size_t fail_at_ = 0;

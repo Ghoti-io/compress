@@ -17,11 +17,49 @@ All limits default to sensible values and can be customized via options.
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `limits.max_output_bytes` | uint64 | 512 MiB, whatever the method | Maximum decompressed output size |
-| `limits.max_memory_bytes` | uint64 | 256 MiB for `deflate`, `gzip`, `zlib`, `lz4`, `zstd`, `lzw` and `rle`; none for the others | Maximum working memory (encoder and decoder where the method tracks allocations) |
+| `limits.max_memory_bytes` | uint64 | 256 MiB for `deflate`, `gzip`, `zlib`, `lz4`, `zstd`, `lzw` and `rle`; none for the others, [which cannot be made to need one](#what-a-small-file-can-make-a-decoder-allocate) | Maximum working memory (encoder and decoder where the method tracks allocations) |
 | `limits.max_expansion_ratio` | uint64 | the format's own ceiling (see below) | Maximum output/input byte ratio |
 | `limits.max_window_bytes` | uint64 | method-specific | Maximum LZ77 window size |
 
 Set any limit to `0` for unlimited (not recommended for untrusted input).
+
+## What a small file can make a decoder allocate
+
+Several formats say in a header how much memory decoding will take, and nothing
+makes the header tell the truth. This is the most that was allocated at one time
+when each decoder, with no options set, was given a file of under two hundred
+bytes that asks for as much as it can:
+
+| Method | Allocated | When | What asks for it |
+|--------|-----------|------|------------------|
+| `zstd` | 134.5 MB | at once | the frame's window: `limits.max_window_bytes`, 128 MiB unless set, is the most it may be |
+| `brotli` | 16.8 MB | at once | the window, at the format's largest |
+| `ppmd7`, `ppmd8` | 16.8 MB | at once | `memory_size`, 16 MiB unless set: the caller gives it, and the stream does not |
+| `lz4` | 8.4 MB | at once | a block of the format's largest size |
+| `lzma` | 6.4 MB | at once, then the window with the output | the literal coders, at the format's largest `lc` and `lp` |
+| `bzip2` | 3.6 MB | at once | a block of the format's largest size |
+| `xz`, `lzma2` | 73 KB, 70 KB | the window with the output | |
+| `deflate64` | 80 KB | at once | |
+| `gzip`, `zlib`, `deflate` | 45 to 46 KB | at once | |
+| `shrink` | 42 KB | at once | |
+| `lzw` | 22 KB | at once | |
+| `reduce`, `implode` | 14 KB, 12 KB | at once | |
+| `rle` | 1 KB | at once | |
+
+**The LZMA family's window is taken as it is filled.** `lzma`, `lzma2` and `xz`
+start with 64 KiB and double it as output arrives, so claiming a large dictionary
+costs nothing: with 1.5 GiB claimed, 1, 4 and 16 MiB of output held 1.1, 4.2 and
+16.8 MB. A header that claims more than `limits.max_window_bytes`, 1.5 GiB for
+these methods unless set, is refused; for `lzma2`, which has no header, that option
+is the window. `limits.max_output_bytes` bounds what is really held. With
+`threads.count` above one, `xz` makes room for a whole block before decoding it,
+and first holds the size the block claims to the ratio and output limits.
+
+So the methods without a default for `limits.max_memory_bytes` do not need one.
+**For PPMd, check the number you pass.** The model is allocated whole, and an
+archive's header is where its size usually comes from: up to 256 MiB for `ppmd8`
+and nearly 4 GiB for `ppmd7`. Refuse what is too much, or set
+`limits.max_memory_bytes`.
 
 ## Expansion Ratio Protection
 
