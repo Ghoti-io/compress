@@ -528,7 +528,7 @@ TESTFLAGS_PC := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --l
 # mangle_path check-symbols is right to reject in a shipping library and
 # wrong to reject in an instrumented one. Spelled as text's TEST_GATES is.
 TEST_GATES ?= check-symbols check-harden check-clean-guard check-aliasing check-test-build check-stamps \
-	check-autoreg-table \
+	check-autoreg-table check-clang \
 	check-oracle-coverage \
 	check-san-report check-sanitizer-build
 
@@ -2231,6 +2231,22 @@ ifeq ($(OS_NAME), Linux)
 	@printf "\033[0;32mEvery include guard is unique and correctly prefixed.\033[0m\n"
 else
 	@printf "check-symbols: skipped (Linux only)\n"
+endif
+
+# The library is built with whatever $(CC) is, and clang warns about things GCC
+# does not: a static inline function nothing calls, a file whose last line has no
+# newline. Under -Werror each of them stops a build with clang, which is the
+# compiler on macOS. -fsyntax-only is enough to see them.
+CLANG := $(shell command -v clang 2>/dev/null)
+
+.PHONY: check-clang
+check-clang: $(LIBVER_GEN)
+check-clang: ## Fail if clang refuses the library's sources
+ifeq ($(CLANG),)
+	@printf "check-clang: skipped (clang is not installed)\n"
+else
+	@$(CLANG) -fsyntax-only $(LIB_CFLAGS) $(INCLUDE) $(SOURCES)
+	@printf 'check-clang: %s files compile with %s\n' '$(words $(SOURCES))' "$$($(CLANG) --version | head -1)"
 endif
 
 .PHONY: check-autoreg-table

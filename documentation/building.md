@@ -61,6 +61,7 @@ sudo make install
 | `make test` | Build and run all unit tests, and the gates |
 | `make check-harden` | Fail if the compiler took none of the hardening flags; on Linux, also unless the shared library has stack canaries, checked copies (`_FORTIFY_SOURCE`) and full RELRO, and stack-clash protection and `-fcf-protection` change the code where the compiler has them |
 | `make check-autoreg-table` | Fail if the table of methods in `auto-registration.md` is not the set of methods that register themselves |
+| `make check-clang` | Fail if clang refuses the library's sources under the same warnings; skipped, and said to be, where there is no clang |
 | `make test-quiet` | Run tests with minimal output |
 | `make test-debug` | Run tests in debug mode |
 | `make test-asan` | Run tests with AddressSanitizer + UBSan |

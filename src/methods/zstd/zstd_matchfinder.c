@@ -150,15 +150,6 @@ static inline uint32_t zstd_mf_hash4(const uint8_t * data, unsigned hash_log) {
   return (val * 0x9E3779B1U) >> (32 - hash_log);
 }
 
-/**
- * @brief Compute hash for 5 bytes (better distribution for larger tables).
- */
-static inline uint32_t zstd_mf_hash5(const uint8_t * data, unsigned hash_log) {
-  uint64_t val = gcomp_read_le32(data);
-  val |= ((uint64_t)data[4]) << 32;
-  return (uint32_t)((val * 0x870DD5849ULL) >> (40 - hash_log));
-}
-
 //
 // Effort by Level
 //
