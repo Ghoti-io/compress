@@ -50,6 +50,7 @@
 #include "lzw_internal.h"
 #include <ghoti.io/compress/errors.h>
 #include <ghoti.io/compress/lzw.h>
+#include <ghoti.io/compress/limits.h>
 #include <ghoti.io/compress/method.h>
 #include <ghoti.io/compress/options.h>
 #include <ghoti.io/compress/registry.h>
@@ -151,7 +152,7 @@ static const gcomp_option_schema_t g_lzw_option_schemas[] = {
         "limits.max_output_bytes",
         GCOMP_OPT_UINT64,
         1,
-        {.ui64 = 0},
+        {.ui64 = GCOMP_DEFAULT_MAX_OUTPUT_BYTES},
         0,
         0,
         0,

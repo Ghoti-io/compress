@@ -788,10 +788,56 @@ TEST(OptionValidationTest, WrapperMethodsStillTakeTheirPassthroughOptions) {
   // never true, and validating at create time is what made it visible.
   EXPECT_EQ(createEncoderWith("gzip", setGzipOwnAndPassthrough), GCOMP_OK);
   EXPECT_EQ(createDecoderWith("gzip", setGzipOwnAndPassthrough), GCOMP_OK);
+}
 
-  // gzip's own policy is to ignore keys it does not recognise, which a
-  // wrapper needs; that must survive validation being switched on.
-  EXPECT_EQ(createEncoderWith("gzip", setForeignKey), GCOMP_OK);
+/**
+ * @brief A wrapper refuses a name that neither it nor deflate knows.
+ *
+ * gzip and zlib ignored such a name, so that deflate's could pass: a misspelled
+ * level gave the default level and GCOMP_OK. They declare deflate's options now,
+ * all of them, and nothing else gets past.
+ */
+TEST(OptionValidationTest, WrapperMethodsRefuseWhatNeitherLayerKnows) {
+  const auto misspelled_inner = [](gcomp_options_t * o) {
+    gcomp_options_set_int64(o, "deflate.levle", 9);
+  };
+  const auto misspelled_limit = [](gcomp_options_t * o) {
+    gcomp_options_set_uint64(o, "limits.max_output_byte", 10);
+  };
+  const auto other_wrapper_gzip = [](gcomp_options_t * o) {
+    gcomp_options_set_string(o, "gzip.name", "x");
+  };
+  const auto other_wrapper_zlib = [](gcomp_options_t * o) {
+    gcomp_options_set_bytes(o, "zlib.dictionary", "x", 1);
+  };
+  for (const char * m : {"gzip", "zlib"}) {
+    for (auto * set : {+misspelled_inner, +misspelled_limit, &setForeignKey,
+             m[0] == 'g' ? +other_wrapper_zlib : +other_wrapper_gzip}) {
+      EXPECT_EQ(createEncoderWith(m, set), GCOMP_ERR_INVALID_ARG) << m;
+      EXPECT_EQ(createDecoderWith(m, set), GCOMP_ERR_INVALID_ARG) << m;
+    }
+  }
+
+  // Whatever deflate declares, both declare, and with the same description.
+  gcomp_registry_t * reg = gcomp_registry_default();
+  const gcomp_method_schema_t * deflate = nullptr;
+  ASSERT_EQ(gcomp_method_get_all_schemas(
+                gcomp_registry_find(reg, "deflate"), &deflate),
+      GCOMP_OK);
+  ASSERT_GT(deflate->num_options, 4u);
+  for (const char * m : {"gzip", "zlib"}) {
+    for (size_t i = 0; i < deflate->num_options; i++) {
+      const gcomp_option_schema_t * outer = nullptr;
+      ASSERT_EQ(gcomp_method_get_option_schema(gcomp_registry_find(reg, m),
+                    deflate->options[i].key, &outer),
+          GCOMP_OK)
+          << m << " does not declare " << deflate->options[i].key;
+      EXPECT_EQ(outer->type, deflate->options[i].type) << outer->key;
+      EXPECT_EQ(outer->has_max, deflate->options[i].has_max) << outer->key;
+      EXPECT_EQ(outer->max_int, deflate->options[i].max_int) << outer->key;
+      EXPECT_EQ(outer->max_uint, deflate->options[i].max_uint) << outer->key;
+    }
+  }
 }
 
 namespace {

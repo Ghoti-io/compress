@@ -149,7 +149,8 @@ static gcomp_status_t rd_decoder_init(gcomp_registry_t * registry,
   }
   st->pub = decoder;
   st->alloc = alloc;
-  st->max_out = gcomp_limits_read_output_max(options, 0);
+  st->max_out =
+      gcomp_limits_read_output_max(options, GCOMP_DEFAULT_MAX_OUTPUT_BYTES);
   st->max_ratio = gcomp_limits_read_expansion_ratio_max(
       options, GCOMP_REDUCE_MAX_EXPANSION_RATIO);
   st->size = size;
@@ -778,8 +779,9 @@ static const gcomp_option_schema_t g_rd_option_schemas[] = {
         "Where the decoder stops, as the container records it; 0 decodes to the "
         "end of the input.",
         NULL},
-    {"limits.max_output_bytes", GCOMP_OPT_UINT64, 1, {.ui64 = 0}, 0, 0, 0, 0, 0,
-        0, "Maximum decompressed output", NULL},
+    {"limits.max_output_bytes", GCOMP_OPT_UINT64, 1,
+        {.ui64 = GCOMP_DEFAULT_MAX_OUTPUT_BYTES}, 0, 0, 0, 0, 0, 0,
+        "Maximum decompressed output", NULL},
     {"limits.max_memory_bytes", GCOMP_OPT_UINT64, 1, {.ui64 = 0}, 0, 0, 0, 0, 0,
         0, "Maximum memory usage", NULL},
     {"limits.max_expansion_ratio", GCOMP_OPT_UINT64, 1,

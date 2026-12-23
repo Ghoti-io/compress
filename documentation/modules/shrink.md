@@ -17,7 +17,7 @@ There is no end marker: the stream ends where the input does, and the fewer than
 
 ## Options
 
-Only the limits: `limits.max_output_bytes`, `limits.max_memory_bytes` and `limits.max_expansion_ratio` (default 7282, the format's own ceiling: 8192 bytes in nine bits).
+Only the limits: `limits.max_output_bytes` (default 512 MiB), `limits.max_memory_bytes` and `limits.max_expansion_ratio` (default 7282, the format's own ceiling: 8192 bytes in nine bits).
 
 ## Behaviour
 

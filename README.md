@@ -184,16 +184,15 @@ There are more programs in [`examples/`](examples).
 
 ## Good to know
 
-- **Set a size limit for input you don't trust.** A tiny file can expand to an
-  enormous one. `gcomp_decode_alloc()` stops at 512 MiB unless you set
-  `limits.max_output_bytes`. When you decode a stream, set that option yourself:
-  some methods have the same default, but Brotli, bzip2, xz, LZMA and PPMd have
-  none.
+- **Output stops at 512 MiB unless you say otherwise.** A tiny file can expand to
+  an enormous one, so every decoder has that limit. Set
+  `limits.max_output_bytes` lower for input you don't trust, higher for data you
+  know is bigger, or to 0 for no limit.
 - **`GCOMP_ERR_LIMIT` often means "more room, please".** When you supply the
   output buffer, it says the buffer is full. In a stream, call again with more
   room and carry on.
-- **A misspelled option is an error,** except in `"gzip"` and `"zlib"`, which
-  ignore names they don't know.
+- **A misspelled option is an error.** Creating the encoder or decoder returns
+  `GCOMP_ERR_INVALID_ARG`.
 - **`.gz` files can hold several parts.** Only the first is read unless you set
   `gzip.concat` to true.
 - **Not every format can be recognized.** `gcomp_detect()` knows zstd, LZ4, gzip,

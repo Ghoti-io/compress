@@ -35,6 +35,7 @@
 #include "../../core/stream_internal.h"
 #include "rle_internal.h"
 #include <ghoti.io/compress/errors.h>
+#include <ghoti.io/compress/limits.h>
 #include <ghoti.io/compress/method.h>
 #include <ghoti.io/compress/options.h>
 #include <ghoti.io/compress/registry.h>
@@ -74,7 +75,7 @@ static const gcomp_option_schema_t g_rle_option_schemas[] = {
         "limits.max_output_bytes", // key
         GCOMP_OPT_UINT64,          // type
         1,                         // has_default
-        {.ui64 = 0},               // default_value (0 = unlimited)
+        {.ui64 = GCOMP_DEFAULT_MAX_OUTPUT_BYTES},
         0,                         // has_min
         0,                         // has_max
         0,                         // min_int

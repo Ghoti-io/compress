@@ -58,8 +58,9 @@ static const gcomp_option_schema_t g_ppmd_option_schemas[] = {
         "What happens when the memory is full: false starts the model again, "
         "true cuts it back (ZIP's restoration methods 0 and 1).",
         NULL},
-    {"limits.max_output_bytes", GCOMP_OPT_UINT64, 1, {.ui64 = 0}, 0, 0, 0, 0, 0,
-        0, "Maximum decompressed output", NULL},
+    {"limits.max_output_bytes", GCOMP_OPT_UINT64, 1,
+        {.ui64 = GCOMP_DEFAULT_MAX_OUTPUT_BYTES}, 0, 0, 0, 0, 0, 0,
+        "Maximum decompressed output", NULL},
     {"limits.max_memory_bytes", GCOMP_OPT_UINT64, 1, {.ui64 = 0}, 0, 0, 0, 0, 0,
         0, "Most memory a decoder's model may take", NULL},
     {"limits.max_expansion_ratio", GCOMP_OPT_UINT64, 1,

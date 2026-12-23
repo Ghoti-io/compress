@@ -52,6 +52,8 @@
  * - `deflate.level` (int64): Compression level 0-9 (default: 6)
  * - `deflate.window_bits` (uint64): LZ77 window size 8-15 (default: 15)
  * - `deflate.strategy` (string): Compression strategy
+ * - and whatever else deflate takes. A name that neither knows is refused with
+ *   ::GCOMP_ERR_INVALID_ARG.
  *
  * ### Core limit options (handled by infrastructure):
  * - `limits.max_output_bytes` (uint64): Max decompressed output

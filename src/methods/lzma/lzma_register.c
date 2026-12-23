@@ -39,6 +39,7 @@
 #include <ghoti.io/compress/compress.h>
 #include <ghoti.io/compress/errors.h>
 #include <ghoti.io/compress/lzma.h>
+#include <ghoti.io/compress/limits.h>
 #include <ghoti.io/compress/method.h>
 #include <ghoti.io/compress/options.h>
 #include <ghoti.io/compress/registry.h>
@@ -51,7 +52,7 @@
       "limits.max_output_bytes",                                               \
       GCOMP_OPT_UINT64,                                                        \
       1,                                                                       \
-      {.ui64 = 0},                                                             \
+      {.ui64 = GCOMP_DEFAULT_MAX_OUTPUT_BYTES},                                \
       0,                                                                       \
       0,                                                                       \
       0,                                                                       \

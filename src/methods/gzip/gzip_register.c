@@ -48,10 +48,12 @@
 
 #include <ghoti.io/compress/macros.h>
 #include "../../autoreg/autoreg_platform.h"
+#include "../deflate/deflate_options.h"
 #include "../../core/stream_internal.h"
 #include "gzip_internal.h"
 #include <ghoti.io/compress/errors.h>
 #include <ghoti.io/compress/gzip.h>
+#include <ghoti.io/compress/limits.h>
 #include <ghoti.io/compress/method.h>
 #include <ghoti.io/compress/options.h>
 #include <ghoti.io/compress/registry.h>
@@ -95,6 +97,8 @@
 // GZIP_MAX_*_BYTES_DEFAULT are defined in gzip_internal.h
 
 static const gcomp_option_schema_t g_gzip_option_schemas[] = {
+    // Handed on to the deflate inside.
+    DEFLATE_OPTION_SCHEMAS,
     {
         "gzip.mtime",                         // key
         GCOMP_OPT_UINT64,                     // type
@@ -284,8 +288,8 @@ static const gcomp_option_schema_t g_gzip_option_schemas[] = {
     {
         "limits.max_output_bytes",           // key
         GCOMP_OPT_UINT64,                    // type
-        0,                                   // has_default
-        {.ui64 = 0},                         // default_value
+        1,                                   // has_default
+        {.ui64 = GCOMP_DEFAULT_MAX_OUTPUT_BYTES}, // default_value
         0,                                   // has_min
         0,                                   // has_max
         0,                                   // min_int
@@ -326,6 +330,7 @@ static const gcomp_option_schema_t g_gzip_option_schemas[] = {
 };
 
 static const char * const g_gzip_option_keys[] = {
+    DEFLATE_OPTION_KEYS,
     "gzip.mtime",
     "gzip.os",
     "gzip.name",
@@ -347,7 +352,7 @@ static const char * const g_gzip_option_keys[] = {
 static const gcomp_method_schema_t g_gzip_schema = {
     g_gzip_option_schemas,
     sizeof(g_gzip_option_schemas) / sizeof(g_gzip_option_schemas[0]),
-    GCOMP_UNKNOWN_KEY_IGNORE, // Allow deflate.* and limits.* to pass through
+    GCOMP_UNKNOWN_KEY_ERROR,
     g_gzip_option_keys,
 };
 

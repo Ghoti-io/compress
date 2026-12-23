@@ -15,7 +15,7 @@ A sliding dictionary of 4 or 8 KiB, whose output is coded with Shannon-Fano tree
 | `implode.dictionary_size` | uint64 | 8192 | 4096 or 8192: bit 1 of a ZIP member's general purpose flags. |
 | `implode.literal_tree` | bool | true | Bit 2 of the flags. |
 | `implode.uncompressed_size` | uint64 | 0 | Where the decoder stops, as the container records it. With 0 the decoder runs to the end of the input; the padding bits cannot start a symbol, so this works for the streams this encoder writes. |
-| `limits.max_*` | | | Output, memory, expansion ratio (default 152). |
+| `limits.max_*` | | | Output (default 512 MiB), memory, expansion ratio (default 152). |
 
 ## Behaviour
 

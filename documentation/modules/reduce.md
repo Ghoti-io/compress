@@ -14,7 +14,7 @@ Two layers. The outer one is a bit stream (least significant bit first) of **fol
 |---|---|---|---|
 | `reduce.factor` | int64 | 4 | 1 to 4. Factor f reaches 256 << f back. |
 | `reduce.uncompressed_size` | uint64 | 0 | Where the decoder stops. There is no end marker, and the padding to the byte can read as a byte or two more (a follower set of one member costs two bits a byte), so a container's size should always be given. With 0 the decoder runs to the end of the input and may add a byte or two. |
-| `limits.max_*` | | | Output, memory, expansion ratio (default 1024). |
+| `limits.max_*` | | | Output (default 512 MiB), memory, expansion ratio (default 1024). |
 
 ## Behaviour
 

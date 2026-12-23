@@ -391,7 +391,11 @@ gcomp_encoder_t *enc = NULL;
 gcomp_encoder_create(registry, "gzip", opts, &enc);
 ```
 
-Wrapper methods can also define their own options:
+The wrapper declares the options it hands on beside its own, and refuses any
+other name (`GCOMP_UNKNOWN_KEY_ERROR`), so that a misspelled option is an error
+here as it is everywhere else. gzip and zlib take the entries from
+`src/methods/deflate/deflate_options.h`, where deflate's own schema also takes
+them, so the three cannot differ. Written out, a schema looks like this:
 
 ```c
 static const gcomp_option_schema_t g_gzip_options[] = {
@@ -407,7 +411,7 @@ static const gcomp_option_schema_t g_gzip_options[] = {
     },
     // Gzip-specific options
     {
-        .key = "gzip.filename",
+        .key = "gzip.name",
         .type = GCOMP_OPT_STRING,
         .has_default = 0,
         .help = "Original filename to store in header"

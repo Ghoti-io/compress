@@ -72,8 +72,10 @@
 #include <string.h>
 #include "../../core/stream_internal.h"
 #include "deflate_internal.h"
+#include "deflate_options.h"
 #include <ghoti.io/compress/deflate.h>
 #include <ghoti.io/compress/errors.h>
+#include <ghoti.io/compress/limits.h>
 #include <ghoti.io/compress/method.h>
 #include <ghoti.io/compress/options.h>
 #include <ghoti.io/compress/registry.h>
@@ -107,87 +109,8 @@
 // nothing validated against it, and wrong the moment anything did.
 //
 
-#define DEFLATE_LEVEL_DEFAULT 6
-#define DEFLATE_LEVEL_MIN 0
-#define DEFLATE_LEVEL_MAX 9
-#define DEFLATE_WINDOW_BITS_DEFAULT 15
-#define DEFLATE_WINDOW_BITS_MIN 8
-#define DEFLATE_WINDOW_BITS_MAX 15
-#define DEFLATE_STRATEGY_DEFAULT "default"
-
-/**
- * @brief The strategies deflate_encode.c knows.
- *
- * It already refuses a name it does not know rather than falling back to the
- * default silently. Declaring them moves that refusal to where the caller set
- * the value, and lets introspection report the set.
- */
-static const char * const g_deflate_strategy_values[] = {
-    "default", "lazy", "huffman_only", "rle", "fixed", NULL};
-
 static const gcomp_option_schema_t g_deflate_option_schemas[] = {
-    {
-        "deflate.level",                          // key
-        GCOMP_OPT_INT64,                          // type
-        1,                                        // has_default
-        {.i64 = DEFLATE_LEVEL_DEFAULT},           // default_value
-        1,                                        // has_min
-        1,                                        // has_max
-        DEFLATE_LEVEL_MIN,                        // min_int
-        DEFLATE_LEVEL_MAX,                        // max_int
-        0,                                        // min_uint
-        0,                                        // max_uint
-        "Compression level 0 (none) to 9 (best)", // help
-        NULL, // allowed
-    },
-    {
-        "deflate.window_bits",                         // key
-        GCOMP_OPT_UINT64,                              // type
-        1,                                             // has_default
-        {.ui64 = DEFLATE_WINDOW_BITS_DEFAULT},         // default_value
-        1,                                             // has_min
-        1,                                             // has_max
-        0,                                             // min_int
-        0,                                             // max_int
-        DEFLATE_WINDOW_BITS_MIN,                       // min_uint
-        DEFLATE_WINDOW_BITS_MAX,                       // max_uint
-        "LZ77 window size in bits (8..15, 32KiB max)", // help
-        NULL, // allowed
-    },
-    {
-        // RFC 1950 section 2.2's preset dictionary, which is history rather
-        // than anything RFC 1951 defines: the bytes go into the window and
-        // the hash chains ahead of the first block, and the first distances
-        // reach back into them.  A raw deflate stream has no way to say it
-        // needs one, so this is the caller saying so; under the zlib wrapper
-        // FDICT and DICTID carry that instead.
-        "deflate.dictionary", // key
-        GCOMP_OPT_BYTES,      // type
-        0,                    // has_default
-        {.ui64 = 0},          // default_value
-        0,                    // has_min
-        0,                    // has_max
-        0,                    // min_int
-        0,                    // max_int
-        0,                    // min_uint
-        0,                    // max_uint
-        "Preset dictionary: history the stream starts from (RFC 1950 2.2)",
-        NULL, // allowed
-    },
-    {
-        "deflate.strategy",                // key
-        GCOMP_OPT_STRING,                  // type
-        1,                                 // has_default
-        {.str = DEFLATE_STRATEGY_DEFAULT}, // default_value
-        0,                                 // has_min
-        0,                                 // has_max
-        0,                                 // min_int
-        0,                                 // max_int
-        0,                                 // min_uint
-        0,                                 // max_uint
-        "Strategy: default, lazy, huffman_only, rle, fixed", // help
-        g_deflate_strategy_values, // allowed
-    },
+    DEFLATE_OPTION_SCHEMAS,
     // Core limit options.  Declared here because this method honours them --
     // a schema that omits what the method accepts cannot be used to validate
     // a caller's options, which is what gcomp_options_validate() does at
@@ -195,8 +118,8 @@ static const gcomp_option_schema_t g_deflate_option_schemas[] = {
     {
         "limits.max_output_bytes",           // key
         GCOMP_OPT_UINT64,                    // type
-        0,                                   // has_default
-        {.ui64 = 0},                         // default_value
+        1,                                   // has_default
+        {.ui64 = GCOMP_DEFAULT_MAX_OUTPUT_BYTES}, // default_value
         0,                                   // has_min
         0,                                   // has_max
         0,                                   // min_int
@@ -234,31 +157,13 @@ static const gcomp_option_schema_t g_deflate_option_schemas[] = {
         "Maximum output/input ratio; default is this format's own ceiling",  // help
         NULL, // allowed
     },
-    {
-        "limits.max_window_bytes",        // key
-        GCOMP_OPT_UINT64,                 // type
-        0,                                // has_default
-        {.ui64 = 0},                      // default_value
-        0,                                // has_min
-        0,                                // has_max
-        0,                                // min_int
-        0,                                // max_int
-        0,                                // min_uint
-        0,                                // max_uint
-        "Maximum decoder window bytes",   // help
-        NULL, // allowed
-    },
 };
 
 static const char * const g_deflate_option_keys[] = {
-    "deflate.level",
-    "deflate.window_bits",
-    "deflate.dictionary",
-    "deflate.strategy",
+    DEFLATE_OPTION_KEYS,
     "limits.max_output_bytes",
     "limits.max_memory_bytes",
     "limits.max_expansion_ratio",
-    "limits.max_window_bytes",
 };
 
 static const gcomp_method_schema_t g_deflate_schema = {

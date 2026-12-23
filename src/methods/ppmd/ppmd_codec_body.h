@@ -424,7 +424,8 @@ static gcomp_status_t pd_init(gcomp_registry_t * registry,
   }
   st->pub = decoder;
   st->alloc = alloc;
-  st->max_out = gcomp_limits_read_output_max(options, 0);
+  st->max_out =
+      gcomp_limits_read_output_max(options, GCOMP_DEFAULT_MAX_OUTPUT_BYTES);
   st->max_ratio = gcomp_limits_read_expansion_ratio_max(
       options, GCOMP_PPMD_MAX_EXPANSION_RATIO);
   st->size = PPMD_SIZE_UNKNOWN;

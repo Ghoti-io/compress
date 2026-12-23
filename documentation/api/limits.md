@@ -16,8 +16,8 @@ All limits default to sensible values and can be customized via options.
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `limits.max_output_bytes` | uint64 | 512 MiB | Maximum decompressed output size |
-| `limits.max_memory_bytes` | uint64 | 256 MiB | Maximum working memory (encoder and decoder where the method tracks allocations) |
+| `limits.max_output_bytes` | uint64 | 512 MiB, whatever the method | Maximum decompressed output size |
+| `limits.max_memory_bytes` | uint64 | 256 MiB for `deflate`, `gzip`, `zlib`, `lz4`, `zstd`, `lzw` and `rle`; none for the others | Maximum working memory (encoder and decoder where the method tracks allocations) |
 | `limits.max_expansion_ratio` | uint64 | the format's own ceiling (see below) | Maximum output/input byte ratio |
 | `limits.max_window_bytes` | uint64 | method-specific | Maximum LZ77 window size |
 
@@ -59,6 +59,9 @@ a factor of five hundred:
 | `lzw` | 2560 : 1 | TIFF 6.0 §13: a 3839-byte string in a twelve-bit code |
 | `zstd` | 32768 : 1 | RFC 8878 §3.1.1.2.2: a four-byte RLE\_Block carries 128 KB |
 
+The other methods have a ceiling of their own too, given with its reasoning on
+each one's page and in its header.
+
 Each is exposed as a macro - `GCOMP_DEFLATE_MAX_EXPANSION_RATIO` and so on - in
 that method's header.
 
@@ -77,10 +80,17 @@ tripped, because the uniform prefix ran ahead of the average.
 
 ### What actually bounds a decompression bomb
 
-`limits.max_output_bytes`. It is exact, it is format-independent, and it is the
-limit to set when the question is "how much output am I willing to hold". The
-ratio is the cheaper, earlier signal that a stream is heading somewhere
-impossible; it is not the bound.
+`limits.max_output_bytes`, which is 512 MiB unless you say otherwise, for every
+method that can expand. The two defaults divide the work: the ratio never
+refuses data for being very compressible, and the size stops a small file from
+becoming more than half a gigabyte. A stream that legitimately holds more needs
+the option raised, or set to `0`, in every method alike.
+
+The output limit is exact, it is format-independent, and it is the limit to set
+when the question is "how much output am I willing to hold". The ratio is the
+cheaper, earlier signal that a stream is heading somewhere impossible; it is not
+the bound. It could not be: at bzip2's ceiling, 40 KB may become 100 GB and be a
+valid stream.
 
 A caller who does want a ratio as policy - "nothing I accept should expand more
 than 20x" - sets one explicitly, and should expect to refuse some legitimate

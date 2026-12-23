@@ -54,7 +54,8 @@
  * Compression is configured with the deflate keys, which pass straight
  * through: `deflate.level`, `deflate.window_bits`, `deflate.strategy`.  The
  * window given there is also what goes into the header's CINFO field, so a
- * decoder is told the truth about what it needs.
+ * decoder is told the truth about what it needs. A name that neither zlib nor
+ * deflate knows is refused with ::GCOMP_ERR_INVALID_ARG.
  *
  * - `zlib.dictionary` (bytes): a preset dictionary.  See below.
  * - `limits.max_output_bytes`, `limits.max_memory_bytes`,

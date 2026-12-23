@@ -29,7 +29,7 @@ gcomp_method_deflate64_register(custom);
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `deflate64.level` | int64 | 6 | 0 to 9. 0 stores; 1 to 3 take the first match found; 4 and up also try the next position and keep the longer. Deeper levels search longer hash chains. |
-| `limits.max_output_bytes` | uint64 | 0 (unlimited) | Maximum decompressed output. |
+| `limits.max_output_bytes` | uint64 | 512 MiB | Maximum decompressed output. |
 | `limits.max_memory_bytes` | uint64 | 0 (unlimited) | Maximum memory (the decoder holds a 64 KiB window and its tables). |
 | `limits.max_expansion_ratio` | uint64 | 29128 | Output over input. The default is the format's own ceiling: 65538 bytes in 18 bits. |
 

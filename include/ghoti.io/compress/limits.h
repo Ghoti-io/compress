@@ -49,7 +49,21 @@ typedef struct {
 } gcomp_memory_tracker_t;
 
 /**
- * @brief Default maximum output size (512 MiB)
+ * @brief Default maximum output size (512 MiB), for every method that can expand
+ *
+ * A decoder that is told nothing stops here, whatever the method. The filters
+ * (delta, bcj) have no such limit, because they write what they read.
+ *
+ * It is one number for all of them because it answers a question about the
+ * caller and not about the format: how much a program that has not thought
+ * about it should be made to hold. What a format can reach is the business of
+ * the expansion ratio, whose default is the format's own ceiling. So data is
+ * never refused for being very compressible, only for being larger than this. A
+ * limit derived from the format alone would stop nothing: at bzip2's ceiling
+ * 40 KB may become 100 GB, and be a valid stream.
+ *
+ * A caller that expects more, or that writes the output somewhere as it comes,
+ * sets `limits.max_output_bytes`; 0 is no limit.
  */
 #define GCOMP_DEFAULT_MAX_OUTPUT_BYTES (512ULL * 1024 * 1024)
 

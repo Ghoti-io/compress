@@ -349,7 +349,7 @@ TEST_F(GzipOptionsTest, SchemaUnknownKeyPolicy) {
   const gcomp_method_t * method = gcomp_registry_find(registry_, "gzip");
   ASSERT_NE(method, nullptr);
   const gcomp_method_schema_t * schema = method->get_schema();
-  EXPECT_EQ(schema->unknown_key_policy, GCOMP_UNKNOWN_KEY_IGNORE);
+  EXPECT_EQ(schema->unknown_key_policy, GCOMP_UNKNOWN_KEY_ERROR);
 }
 
 TEST_F(GzipOptionsTest, GzipAndDeflateOptionsTogether) {

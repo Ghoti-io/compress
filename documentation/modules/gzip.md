@@ -113,6 +113,8 @@ Options prefixed with `deflate.*` or `limits.*` are automatically forwarded to t
 | `deflate.window_bits` | uint64 | 15 | 8..15 | LZ77 window size in bits |
 | `deflate.strategy` | string | "default" | see deflate docs | Compression strategy |
 
+Every other option that [deflate](deflate.md) takes is passed on too. A name that neither gzip nor deflate knows is an error: creating the encoder or decoder returns `GCOMP_ERR_INVALID_ARG`.
+
 ### Core limit options
 
 | Key | Type | Default | Description |

@@ -28,7 +28,7 @@ ZIP writes an end mark (an escape from every context). 7z does not allow one and
 | `ppmd7.uncompressed_size` | uint64 | unknown | Where the decoder stops. Unknown (`UINT64_MAX`) stops at the end mark. |
 | `ppmd7.end_mark` | bool | true | Whether the encoder writes an end mark; false for 7z. |
 | `ppmd8.cut_off` | bool | false | ZIP's restoration method: 0 is false, 1 is true. Method 2 is not supported, here or in 7-Zip. |
-| `limits.max_*` | | | Output, memory (the decoder's model), expansion ratio (default 2900). |
+| `limits.max_*` | | | Output (default 512 MiB), memory (the decoder's model), expansion ratio (default 2900). |
 
 ## Behaviour
 

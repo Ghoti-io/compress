@@ -23,10 +23,9 @@
  *
  * Method descriptor, option schema and registration for "zlib".
  *
- * The schema policy is GCOMP_UNKNOWN_KEY_IGNORE, as gzip's is, because a
- * caller configures the compression through `deflate.*` keys that this method
- * does not declare and passes straight through -- see
- * gcomp_clone_options_for_method().
+ * The compression is configured through deflate's own options, which this
+ * method declares beside its own (deflate_options.h) and passes straight through
+ * -- see gcomp_clone_options_for_method(). Any other name is refused.
  */
 
 #include <ghoti.io/compress/macros.h>
@@ -34,6 +33,7 @@
 #include "zlib_internal.h"
 
 #include "../../autoreg/autoreg_platform.h"
+#include "../deflate/deflate_options.h"
 #include <ghoti.io/compress/method.h>
 #include <ghoti.io/compress/zlib.h>
 #include "../../core/bound_internal.h"
@@ -45,6 +45,8 @@
 //
 
 static const gcomp_option_schema_t g_zlib_option_schemas[] = {
+    // Handed on to the deflate inside.
+    DEFLATE_OPTION_SCHEMAS,
     // zlib.dictionary - preset dictionary (RFC 1950 FDICT)
     {
         "zlib.dictionary",  // key
@@ -109,6 +111,7 @@ static const gcomp_option_schema_t g_zlib_option_schemas[] = {
 };
 
 static const char * const g_zlib_option_keys[] = {
+    DEFLATE_OPTION_KEYS,
     "zlib.dictionary",
     "limits.max_output_bytes",
     "limits.max_memory_bytes",
@@ -118,7 +121,7 @@ static const char * const g_zlib_option_keys[] = {
 static const gcomp_method_schema_t g_zlib_schema = {
     g_zlib_option_schemas,
     sizeof(g_zlib_option_schemas) / sizeof(g_zlib_option_schemas[0]),
-    GCOMP_UNKNOWN_KEY_IGNORE, // deflate.* passes through to the inner method
+    GCOMP_UNKNOWN_KEY_ERROR,
     g_zlib_option_keys,
 };
 

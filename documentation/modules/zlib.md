@@ -79,6 +79,10 @@ Compression is configured with the deflate keys, which pass straight through:
 | `deflate.window_bits` | uint64 | 15 | 8 to 15; also what CINFO records |
 | `deflate.strategy` | string | `default` | See [deflate](deflate.md) |
 
+Every other option that [deflate](deflate.md) takes is passed on too. A name
+that neither zlib nor deflate knows is an error: creating the encoder or decoder
+returns `GCOMP_ERR_INVALID_ARG`.
+
 ### zlib-specific
 
 | Key | Type | Default | Description |

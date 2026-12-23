@@ -462,7 +462,8 @@ static const gcomp_option_schema_t g_mymethod_options[] = {
 static const gcomp_method_schema_t g_mymethod_schema = {
     .options = g_mymethod_options,
     .num_options = sizeof(g_mymethod_options) / sizeof(g_mymethod_options[0]),
-    .unknown_key_policy = GCOMP_UNKNOWN_KEY_IGNORE,
+    // A misspelled option is refused rather than quietly doing nothing.
+    .unknown_key_policy = GCOMP_UNKNOWN_KEY_ERROR,
 };
 ```
 

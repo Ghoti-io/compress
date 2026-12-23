@@ -437,8 +437,8 @@ struct MethodCase {
 
 const MethodCase k_methods[] = {
     {"deflate", "deflate.level", 9, GCOMP_DEFLATE_MAX_EXPANSION_RATIO},
-    {"zlib", "zlib.level", 9, GCOMP_ZLIB_MAX_EXPANSION_RATIO},
-    {"gzip", "gzip.level", 9, GCOMP_GZIP_MAX_EXPANSION_RATIO},
+    {"zlib", "deflate.level", 9, GCOMP_ZLIB_MAX_EXPANSION_RATIO},
+    {"gzip", "deflate.level", 9, GCOMP_GZIP_MAX_EXPANSION_RATIO},
     {"zstd", "zstd.level", 19, GCOMP_ZSTD_MAX_EXPANSION_RATIO},
     {"lz4", nullptr, 0, GCOMP_LZ4_MAX_EXPANSION_RATIO},
     {"lzw", nullptr, 0, GCOMP_LZW_MAX_EXPANSION_RATIO},

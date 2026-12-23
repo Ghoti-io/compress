@@ -186,7 +186,8 @@ gcomp_status_t xz_decoder_init(gcomp_registry_t * registry,
   st->pub = decoder;
   st->registry = registry;
   st->alloc = alloc;
-  st->max_out = gcomp_limits_read_output_max(options, 0);
+  st->max_out =
+      gcomp_limits_read_output_max(options, GCOMP_DEFAULT_MAX_OUTPUT_BYTES);
   st->max_mem = gcomp_limits_read_memory_max(options, 0);
   st->max_window = gcomp_limits_read_window_max(options, GCOMP_XZ_DEFAULT_WINDOW);
   st->max_ratio = gcomp_limits_read_expansion_ratio_max(
@@ -355,6 +356,11 @@ static gcomp_status_t make_dec_chain(gcomp_registry_t * registry,
   }
   if (s == GCOMP_OK && max_mem != 0) {
     s = gcomp_options_set_uint64(o, "limits.max_memory_bytes", max_mem);
+  }
+  /* The stream's own output and ratio are held to the limits out here; the
+   * stage's defaults would hold one block to less than the caller allowed. */
+  if (s == GCOMP_OK) {
+    s = gcomp_options_set_uint64(o, "limits.max_output_bytes", 0);
   }
   if (s == GCOMP_OK) {
     s = gcomp_options_set_uint64(o, "limits.max_expansion_ratio", 0);

@@ -528,8 +528,7 @@ match window of `window + window/4` (see [What a large window
 costs](#what-a-large-window-costs)), so a
 bigger job multiplies by however many jobs are in flight; it is all counted
 against `limits.max_memory_bytes`, which will refuse the encoder rather than
-overshoot. `notes/compress/PERFORMANCE.md` has the full sweep and the machine it
-was taken on.
+overshoot.
 
 Two paragraphs stood here until 2026-09-26 saying the opposite of the above, and
 both halves of them were wrong: that the default does not vary with the level or

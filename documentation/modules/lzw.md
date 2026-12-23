@@ -47,7 +47,7 @@ See [Auto-Registration](../auto-registration.md) for details.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `limits.max_output_bytes` | uint64 | 0 (unlimited) | Maximum decompressed output (decoder) |
+| `limits.max_output_bytes` | uint64 | 512 MiB | Maximum decompressed output (decoder) |
 | `limits.max_memory_bytes` | uint64 | 0 (unlimited) | Maximum working memory (encoder and decoder) |
 | `limits.max_expansion_ratio` | uint64 | 2560 | Maximum output/input ratio (decoder). The default is the format's own ceiling: TIFF 6.0 §13 caps a code at twelve bits and the longest table entry at 3839 bytes. It was documented as 0 and *was* 0, because the decoder never initialised the field. |
 

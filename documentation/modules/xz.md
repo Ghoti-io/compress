@@ -22,7 +22,7 @@ xz is auto-registered with the default registry when the library loads. For a re
 | `xz.filters` | string | empty | Filters applied before LZMA2, comma separated, in the order they are applied when encoding: `delta`, `delta:N`, or `x86`, `powerpc`, `ia64`, `arm`, `armthumb`, `sparc`, `arm64`, `riscv`, each with an optional `:OFFSET`. At most three. |
 | `xz.concat` | bool | true | Decoder: read every stream in the input and the zero padding between them, as `xz -d` does. Set false to stop after the first stream's footer, for a container (zip's data descriptor) whose own bytes follow. The footer is read exactly, so nothing past it is taken and `gcomp_decoder_unconsumed()` reports nothing. |
 | `threads.count` | uint64 | 1 | Worker threads. The encoder uses them only when `xz.block_size` is set; the decoder uses them to decode a stream of several blocks, unless `limits.max_memory_bytes` is set. The output never depends on the count. |
-| `limits.max_output_bytes` | uint64 | 0 (unlimited) | Maximum decompressed output. |
+| `limits.max_output_bytes` | uint64 | 512 MiB | Maximum decompressed output. |
 | `limits.max_memory_bytes` | uint64 | 0 (unlimited) | Maximum working memory, for the decoder's windows and the list of blocks, and the encoder's list. |
 | `limits.max_expansion_ratio` | uint64 | 8192 | Maximum output/input ratio, which is LZMA2's own ceiling. |
 | `limits.max_window_bytes` | uint64 | 1.5 GiB | The largest dictionary a block may name. |
