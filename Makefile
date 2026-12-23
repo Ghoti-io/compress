@@ -161,6 +161,30 @@ PKG_CONFIG_LOOKUP_PATH := $(if $(PKG_CONFIG_PATH_ENV),$(PKG_CONFIG_PATH_ENV):)$(
 CXX := g++
 CXXFLAGS := -pedantic-errors -Wall -Wextra -Werror -Wfatal-errors -std=c++20 -O1 -g $(EXTRA_CXXFLAGS)
 CC := cc
+# Hardening: a canary in every function with an array on its stack, a probe of
+# each page of a large frame so that none steps over the guard page, a landing
+# pad at every indirect branch's target (x86), and the C library's checked
+# copies where the compiler can size the destination. This library decodes what strangers send.
+# The flags are probed rather than assumed, because one that a compiler does not
+# have (-fcf-protection off x86) would break a -Werror build. -U first, because
+# a distribution's compiler may define _FORTIFY_SOURCE already, and a second
+# definition is a diagnostic. It needs optimization to do anything, and a C
+# library may warn when there is none, so a build at -O0 (coverage, a debug
+# build) goes without it. So do the sanitizer trees, whose interceptors a
+# checked copy goes around.
+# check-harden reads all of this back.
+gcomp_flag_ok = $(shell printf 'int gcomp_flag_probe(void);\n' | \
+	$(CC) $(1) -O2 -x c -c -o /dev/null - >/dev/null 2>&1 && printf '%s' '$(1)')
+HARDEN_CFLAGS := $(call gcomp_flag_ok,-fstack-protector-strong) \
+	$(call gcomp_flag_ok,-fstack-clash-protection) \
+	$(call gcomp_flag_ok,-fcf-protection=full)
+HARDEN_OPTIMIZED := $(if $(filter -O0,$(lastword $(filter -O%,$(OPT_CFLAGS) $(EXTRA_CFLAGS)))),,yes)
+ifeq ($(HARDEN_OPTIMIZED),yes)
+HARDEN_CFLAGS += $(or \
+	$(call gcomp_flag_ok,-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3), \
+	$(call gcomp_flag_ok,-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2))
+endif
+
 # The optimization level is the one thing that should distinguish the two
 # builds' compile flags, and until now it did not: the BUILD=debug block above
 # renamed the artifact and changed nothing about how the code was compiled, so
@@ -323,7 +347,7 @@ ALIASING_CFLAGS := $(ALIASING_FFLAGS) -Wstrict-aliasing=2
 # If a legitimately-unused static ever needs to land, say so at the site with
 # __attribute__((unused)) rather than restoring this: the attribute names the one
 # function, and the flag names all of them forever.
-CFLAGS := -pedantic-errors -Wall -Wextra -Werror -Wfatal-errors -std=c17 $(OPT_CFLAGS) -g $(ALIASING_CFLAGS) $(EXTRA_CFLAGS)
+CFLAGS := -pedantic-errors -Wall -Wextra -Werror -Wfatal-errors -std=c17 $(OPT_CFLAGS) -g $(ALIASING_CFLAGS) $(HARDEN_CFLAGS) $(EXTRA_CFLAGS)
 # Library-specific compile flags (export symbols on Windows, PIC on Linux)
 # GCOMP_BUILD enables DLL export on Windows (checked by GCOMP_API macro)
 # GCOMP_TEST_BUILD enables export of internal functions for testing (checked by GCOMP_INTERNAL_API macro)
@@ -2005,36 +2029,84 @@ TEST_LD_PATH := $(APP_DIR):$(LIB_INSTALL_PATH)/$(SUITE)
 # Hardening check
 ####################################################################
 
-# HARDEN_LDFLAGS, read back from the library: a flag lost from a variable, or
-# one the linker took and did nothing with, looks like one that worked. The
-# control is the same library linked without them, which has to be refused by
-# the same reading, so that this is known to be able to say no.
-HARDEN_CONTROL := $(BUILD_DIR)/harden/control.so
-check-harden: ## Fail if the library does not bind its functions when it is loaded
+# HARDEN_CFLAGS and HARDEN_LDFLAGS, read back: a probe that stops matching, a
+# flag lost from a variable, or one a tool took and did nothing with, all look
+# like flags that worked. Three questions, and each has to be able to say no:
+#
+#   the probe      refuses a flag that does not exist, and accepted something;
+#   the library    has RELRO, BIND_NOW, the canary's failure call and a checked
+#                  copy. The control is one function built with none of them, and
+#                  each has to be found missing there;
+#   the compiler   makes different code of that function when a flag is turned
+#                  off again after LIB_CFLAGS, which is how the two that leave
+#                  nothing to find in a library are seen. The same flags twice
+#                  have to make the same code, or a difference would say nothing.
+HARDEN_DIR := $(BUILD_DIR)/harden
+HARDEN_OFF := -fno-stack-protector \
+	$(if $(call gcomp_flag_ok,-fstack-clash-protection),-fno-stack-clash-protection) \
+	$(if $(call gcomp_flag_ok,-fcf-protection=full),-fcf-protection=none) \
+	$(if $(HARDEN_OPTIMIZED),-U_FORTIFY_SOURCE)
+HARDEN_ALL_MISSING := relro now canary$(if $(HARDEN_OPTIMIZED), checked-copies)
+check-harden: ## Fail if the library was not built and linked with the hardening flags
 check-harden: $(APP_DIR)/$(TARGET)
-ifeq ($(OS_NAME), Linux)
-	@command -v readelf >/dev/null 2>&1 || { printf 'check-harden: readelf is required\n' >&2; exit 1; }
-	@mkdir -p $(dir $(HARDEN_CONTROL))
-	@$(CXX) $(CXXFLAGS) -shared -o $(HARDEN_CONTROL) $(LIBOBJECTS) \
-		$(filter-out $(HARDEN_LDFLAGS),$(LDFLAGS)) -Wl,-z,norelro,-z,lazy
-	@hardened() { \
-		dynamic=$$(readelf -dW "$$1") && segments=$$(readelf -lW "$$1") || return 2; \
-		case $$dynamic in *BIND_NOW*) ;; *) return 1 ;; esac; \
-		case $$segments in *GNU_RELRO*) ;; *) return 1 ;; esac; \
-	}; \
-	hardened $(HARDEN_CONTROL); \
-	if [ $$? -ne 1 ]; then \
-		printf '\033[0;31mcheck-harden: a library linked without the flags was not refused, so this certifies nothing\033[0m\n' >&2; \
-		exit 1; \
-	fi; \
-	if ! hardened $(APP_DIR)/$(TARGET); then \
-		printf '\033[0;31mcheck-harden: %s is not linked with full RELRO (-z relro, -z now)\033[0m\n' '$(TARGET)' >&2; \
+	@if [ -n '$(call gcomp_flag_ok,-fgcomp-not-a-real-flag)' ]; then \
+		printf 'check-harden: the probe accepted a flag that does not exist, so it certifies nothing\n' >&2; \
 		exit 1; \
 	fi
-	@printf 'check-harden: the library is linked with full RELRO, and one without it is refused\n'
-else
-	@printf 'check-harden: not looked at (it reads ELF; this is $(OS_NAME))\n'
+	@if [ -z '$(strip $(HARDEN_CFLAGS))' ]; then \
+		printf 'check-harden: no hardening flag survived the probe on this platform\n' >&2; \
+		exit 1; \
+	fi
+ifeq ($(OS_NAME), Linux)
+	@command -v readelf >/dev/null 2>&1 || { printf 'check-harden: readelf is required\n' >&2; exit 1; }
+	@mkdir -p $(HARDEN_DIR)
+	@printf '%s\n' \
+		'#include <string.h>' \
+		'void gcomp_harden_probe(char * into, const char * from, size_t n);' \
+		'void gcomp_harden_probe(char * into, const char * from, size_t n) {' \
+		'  char copy[1 << 18];' \
+		'  memcpy(copy, from, n);' \
+		'  memcpy(into, copy, n);' \
+		'}' > $(HARDEN_DIR)/probe.c
+	@$(CC) $(LIB_CFLAGS) $(HARDEN_OFF) -shared -o $(HARDEN_DIR)/control.so $(HARDEN_DIR)/probe.c \
+		$(filter-out $(HARDEN_LDFLAGS),$(LDFLAGS)) -Wl,-z,norelro,-z,lazy
+	@missing() { \
+		dynamic=$$(readelf -dW "$$1") && segments=$$(readelf -lW "$$1") && \
+			symbols=$$(readelf --dyn-syms -W "$$1") || { echo unreadable; return; }; \
+		set --; \
+		case $$segments in *GNU_RELRO*) ;; *) set -- "$$@" relro ;; esac; \
+		case $$dynamic in *BIND_NOW*) ;; *) set -- "$$@" now ;; esac; \
+		case $$symbols in *__stack_chk_fail*) ;; *) set -- "$$@" canary ;; esac; \
+		if [ -n '$(HARDEN_OPTIMIZED)' ]; then \
+			case $$symbols in *_chk@*|*"_chk "*) ;; *) set -- "$$@" checked-copies ;; esac; \
+		fi; \
+		echo "$$*"; \
+	}; \
+	control=$$(missing $(HARDEN_DIR)/control.so); \
+	if [ "$$control" != '$(HARDEN_ALL_MISSING)' ]; then \
+		printf '\033[0;31mcheck-harden: built without any of it, the control was found missing only "%s", so this certifies nothing\033[0m\n' "$$control" >&2; \
+		exit 1; \
+	fi; \
+	library=$$(missing $(APP_DIR)/$(TARGET)); \
+	if [ -n "$$library" ]; then \
+		printf '\033[0;31mcheck-harden: %s is missing: %s\033[0m\n' '$(TARGET)' "$$library" >&2; \
+		exit 1; \
+	fi
+	@code() { $(CC) $(LIB_CFLAGS) $$1 -g0 -S -o - $(HARDEN_DIR)/probe.c; }; \
+	with=$$(code) && again=$$(code) || exit 1; \
+	if [ "$$with" != "$$again" ]; then \
+		printf '\033[0;31mcheck-harden: the same flags made different code, so this certifies nothing\033[0m\n' >&2; \
+		exit 1; \
+	fi; \
+	for off in $(HARDEN_OFF); do \
+		without=$$(code $$off) || exit 1; \
+		if [ "$$with" = "$$without" ]; then \
+			printf '\033[0;31mcheck-harden: %s changes nothing, so what it turns off is not on in LIB_CFLAGS\033[0m\n' "$$off" >&2; \
+			exit 1; \
+		fi; \
+	done
 endif
+	@printf 'check-harden: %s\n' '$(strip $(HARDEN_CFLAGS) $(HARDEN_LDFLAGS))'
 
 ####################################################################
 # Symbol namespace check
@@ -2560,7 +2632,7 @@ STAMP_PREREQ_NAMES := LIBOBJECTS ASAN_LIBOBJECTS TSAN_LIBOBJECTS \
 
 # Compiler invocations outside the stamp model, pinned so the set cannot grow
 # in silence. The stamp invariant is about rules that compile $< incrementally,
-# which is narrower than "every compile". The eight are:
+# which is narrower than "every compile". The nine are:
 #
 #   3  shared-library links (release, ASan, TSan), which consume stamped
 #      objects: a flag change moves the stamp, the objects rebuild and the
@@ -2569,13 +2641,15 @@ STAMP_PREREQ_NAMES := LIBOBJECTS ASAN_LIBOBJECTS TSAN_LIBOBJECTS \
 #      each naming the static archive as a normal prerequisite, so the same
 #      chain covers them.
 #   1  the AFL harness link, in a tree with its own stamp on its objects.
-#   1  check-harden's control, a library linked without the hardening flags
-#      and linked again every time the gate runs, so it cannot be stale.
+#   1  check-harden's control, one function built without the hardening flags
+#      and built again every time the gate runs, so it cannot be stale.
+#   1  gcomp_flag_ok, which is no recipe but reads as one here: it asks the
+#      compiler whether it has a flag and writes to /dev/null.
 #
 # This is a pin, not a judgement. It fails when the number moves, so a new
 # compile-to-executable rule in a tree whose binaries do NOT depend on a
 # stamped object has to be looked at instead of passing.
-STAMP_UNMODELLED_EXPECTED := 8
+STAMP_UNMODELLED_EXPECTED := 9
 
 # How many names the skip list holds. Pinned because a name added to it
 # silences the check for that variable, and "it was already in the list" is the
@@ -3255,7 +3329,7 @@ ASAN_TEST_HELPER_OBJ := $(ASAN_OBJ_DIR)/tests/common/test_helpers.o
 ASAN_TEST_EXECUTABLES := $(addprefix $(ASAN_APP_DIR)/,$(addsuffix $(EXE_EXTENSION),$(TEST_NAMES)))
 
 # Compile flags for ASan builds (include UBSan for comprehensive checking)
-ASAN_CFLAGS := $(CFLAGS) $(ASAN_UBSAN_FLAGS) -DGCOMP_BUILD -DGCOMP_TEST_BUILD
+ASAN_CFLAGS := $(CFLAGS) -U_FORTIFY_SOURCE $(ASAN_UBSAN_FLAGS) -DGCOMP_BUILD -DGCOMP_TEST_BUILD
 ASAN_CXXFLAGS := $(CXXFLAGS) $(ASAN_UBSAN_FLAGS)
 ASAN_LDFLAGS := $(LDFLAGS) $(ASAN_UBSAN_FLAGS)
 ASAN_COMPRESSLIBRARY := -L $(ASAN_APP_DIR) -l$(SUITE)-$(PROJECT)$(BRANCH)-asan
@@ -3478,7 +3552,7 @@ TSAN_TARGET := $(BASE_NAME_PREFIX)-tsan.so
 TSAN_TEST_HELPER_OBJ := $(TSAN_OBJ_DIR)/tests/common/test_helpers.o
 TSAN_TEST_EXECUTABLES := $(addprefix $(TSAN_APP_DIR)/,$(addsuffix $(EXE_EXTENSION),$(TEST_NAMES)))
 
-TSAN_CFLAGS := $(CFLAGS) $(TSAN_FLAGS) -DGCOMP_BUILD -DGCOMP_TEST_BUILD
+TSAN_CFLAGS := $(CFLAGS) -U_FORTIFY_SOURCE $(TSAN_FLAGS) -DGCOMP_BUILD -DGCOMP_TEST_BUILD
 TSAN_CXXFLAGS := $(CXXFLAGS) $(TSAN_FLAGS)
 TSAN_LDFLAGS := $(LDFLAGS) $(TSAN_FLAGS)
 TSAN_COMPRESSLIBRARY := -L $(TSAN_APP_DIR) -l$(SUITE)-$(PROJECT)$(BRANCH)-tsan

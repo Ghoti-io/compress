@@ -59,7 +59,7 @@ sudo make install
 | Target | Description |
 |--------|-------------|
 | `make test` | Build and run all unit tests, and the gates |
-| `make check-harden` | On Linux, fail unless the shared library binds its functions when it is loaded and keeps its table of them read-only from then on (full RELRO) |
+| `make check-harden` | Fail if the compiler took none of the hardening flags; on Linux, also unless the shared library has stack canaries, checked copies (`_FORTIFY_SOURCE`) and full RELRO, and stack-clash protection and `-fcf-protection` change the code where the compiler has them |
 | `make test-quiet` | Run tests with minimal output |
 | `make test-debug` | Run tests in debug mode |
 | `make test-asan` | Run tests with AddressSanitizer + UBSan |

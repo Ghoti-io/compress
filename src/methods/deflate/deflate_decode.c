@@ -2766,6 +2766,21 @@ static const char * deflate_stage_name(gcomp_deflate_decoder_stage_t stage) {
 }
 
 /**
+ * @brief Start a function on a cache line, whatever is linked before it.
+ *
+ * For the function the fast loop is inlined into. Where that loop falls in a
+ * line decides about 3% of the time a mixed 1 MiB buffer takes to decode, and
+ * the default alignment of 16 leaves it to the size of the code in front: the
+ * same instructions ran 3% slower when functions elsewhere in the library grew
+ * a stack canary and moved it by 32 bytes.
+ */
+#if defined(__GNUC__) || defined(__clang__)
+#define DEFLATE_LINE_ALIGNED __attribute__((aligned(64)))
+#else
+#define DEFLATE_LINE_ALIGNED
+#endif
+
+/**
  * @brief The decoding itself, with the output buffer known to be ours.
  *
  * Split from gcomp_deflate_decoder_update() only so that the window can be
@@ -2774,6 +2789,7 @@ static const char * deflate_stage_name(gcomp_deflate_decoder_stage_t stage) {
  * silent: the stream keeps decoding and only a match that reaches back across
  * the gap goes wrong, which is input-dependent and may be far away.
  */
+DEFLATE_LINE_ALIGNED
 static gcomp_status_t deflate_decoder_decode(gcomp_decoder_t * decoder,
     gcomp_deflate_decoder_state_t * st, gcomp_buffer_t * input,
     gcomp_buffer_t * output) {
