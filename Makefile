@@ -400,6 +400,16 @@ $(error ghoti.io-security was not found by pkg-config. Install it - the suite's 
 endif
 endif
 LDFLAGS := -L /usr/lib -lstdc++ -lm $(CUTIL_LIBS) $(SECURITY_LIBS) -lpthread $(EXTRA_LDFLAGS)
+ifeq ($(OS_NAME), Linux)
+# Bind every function when the library is loaded, and make the table of them
+# read-only (full RELRO). Bound late, a function's first call has the dynamic
+# linker save the vector registers on the stack, with whatever a copy of
+# decompressed content left in them, where nothing overwrites it; and the table
+# stays writable for as long. These are options of the ELF linker, so Windows
+# and macOS have none of them. check-harden reads the library for them.
+HARDEN_LDFLAGS := -Wl,-z,relro,-z,now
+LDFLAGS += $(HARDEN_LDFLAGS)
+endif
 ifdef PREFIX
 # So that a library, a test or an example finds its Ghoti.io dependencies in the
 # prefix at run time without LD_LIBRARY_PATH.
@@ -472,7 +482,7 @@ TESTFLAGS_PC := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --l
 # coverage target does, because --coverage links the gcov runtime, whose
 # mangle_path check-symbols is right to reject in a shipping library and
 # wrong to reject in an instrumented one. Spelled as text's TEST_GATES is.
-TEST_GATES ?= check-symbols check-clean-guard check-aliasing check-test-build check-stamps \
+TEST_GATES ?= check-symbols check-harden check-clean-guard check-aliasing check-test-build check-stamps \
 	check-oracle-coverage \
 	check-san-report check-sanitizer-build
 
@@ -870,7 +880,7 @@ FUZZ_DEPFILES := $(patsubst fuzz/%.c,$(APP_DIR)/fuzz/%.d,$(FUZZ_SOURCES))
 ####################################################################
 
 # General commands
-.PHONY: clean cloc docs docs-pdf examples bench bench-deflate coverage check-symbols check-clean-guard check-aliasing check-test-build check-stamps check-san-report
+.PHONY: clean cloc docs docs-pdf examples bench bench-deflate coverage check-symbols check-harden check-clean-guard check-aliasing check-test-build check-stamps check-san-report
 # Release build commands
 .PHONY: all install test test-quiet test-valgrind test-valgrind-quiet test-watch uninstall watch
 # Debug build commands
@@ -1992,6 +2002,41 @@ fuzz-zlib-roundtrip: $(APP_DIR)/fuzz/fuzz_zlib_roundtrip$(EXE_EXTENSION)
 TEST_LD_PATH := $(APP_DIR):$(LIB_INSTALL_PATH)/$(SUITE)
 
 ####################################################################
+# Hardening check
+####################################################################
+
+# HARDEN_LDFLAGS, read back from the library: a flag lost from a variable, or
+# one the linker took and did nothing with, looks like one that worked. The
+# control is the same library linked without them, which has to be refused by
+# the same reading, so that this is known to be able to say no.
+HARDEN_CONTROL := $(BUILD_DIR)/harden/control.so
+check-harden: ## Fail if the library does not bind its functions when it is loaded
+check-harden: $(APP_DIR)/$(TARGET)
+ifeq ($(OS_NAME), Linux)
+	@command -v readelf >/dev/null 2>&1 || { printf 'check-harden: readelf is required\n' >&2; exit 1; }
+	@mkdir -p $(dir $(HARDEN_CONTROL))
+	@$(CXX) $(CXXFLAGS) -shared -o $(HARDEN_CONTROL) $(LIBOBJECTS) \
+		$(filter-out $(HARDEN_LDFLAGS),$(LDFLAGS)) -Wl,-z,norelro,-z,lazy
+	@hardened() { \
+		dynamic=$$(readelf -dW "$$1") && segments=$$(readelf -lW "$$1") || return 2; \
+		case $$dynamic in *BIND_NOW*) ;; *) return 1 ;; esac; \
+		case $$segments in *GNU_RELRO*) ;; *) return 1 ;; esac; \
+	}; \
+	hardened $(HARDEN_CONTROL); \
+	if [ $$? -ne 1 ]; then \
+		printf '\033[0;31mcheck-harden: a library linked without the flags was not refused, so this certifies nothing\033[0m\n' >&2; \
+		exit 1; \
+	fi; \
+	if ! hardened $(APP_DIR)/$(TARGET); then \
+		printf '\033[0;31mcheck-harden: %s is not linked with full RELRO (-z relro, -z now)\033[0m\n' '$(TARGET)' >&2; \
+		exit 1; \
+	fi
+	@printf 'check-harden: the library is linked with full RELRO, and one without it is refused\n'
+else
+	@printf 'check-harden: not looked at (it reads ELF; this is $(OS_NAME))\n'
+endif
+
+####################################################################
 # Symbol namespace check
 ####################################################################
 
@@ -2515,7 +2560,7 @@ STAMP_PREREQ_NAMES := LIBOBJECTS ASAN_LIBOBJECTS TSAN_LIBOBJECTS \
 
 # Compiler invocations outside the stamp model, pinned so the set cannot grow
 # in silence. The stamp invariant is about rules that compile $< incrementally,
-# which is narrower than "every compile". The seven are:
+# which is narrower than "every compile". The eight are:
 #
 #   3  shared-library links (release, ASan, TSan), which consume stamped
 #      objects: a flag change moves the stamp, the objects rebuild and the
@@ -2524,11 +2569,13 @@ STAMP_PREREQ_NAMES := LIBOBJECTS ASAN_LIBOBJECTS TSAN_LIBOBJECTS \
 #      each naming the static archive as a normal prerequisite, so the same
 #      chain covers them.
 #   1  the AFL harness link, in a tree with its own stamp on its objects.
+#   1  check-harden's control, a library linked without the hardening flags
+#      and linked again every time the gate runs, so it cannot be stale.
 #
 # This is a pin, not a judgement. It fails when the number moves, so a new
 # compile-to-executable rule in a tree whose binaries do NOT depend on a
 # stamped object has to be looked at instead of passing.
-STAMP_UNMODELLED_EXPECTED := 7
+STAMP_UNMODELLED_EXPECTED := 8
 
 # How many names the skip list holds. Pinned because a name added to it
 # silences the check for that variable, and "it was already in the list" is the

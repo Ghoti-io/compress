@@ -58,7 +58,8 @@ sudo make install
 
 | Target | Description |
 |--------|-------------|
-| `make test` | Build and run all unit tests |
+| `make test` | Build and run all unit tests, and the gates |
+| `make check-harden` | On Linux, fail unless the shared library binds its functions when it is loaded and keeps its table of them read-only from then on (full RELRO) |
 | `make test-quiet` | Run tests with minimal output |
 | `make test-debug` | Run tests in debug mode |
 | `make test-asan` | Run tests with AddressSanitizer + UBSan |
