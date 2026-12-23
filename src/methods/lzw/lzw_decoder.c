@@ -39,7 +39,9 @@
  *   (up to the dictionary capacity). To avoid consuming input bits that cannot
  *   be written to the caller's output buffer, the decoder always decodes into a
  *   fixed pending buffer (`pending_buf`) and then copies as much as possible to
- *   the user's output. Remaining bytes stay pending for the next call.
+ *   the user's output. Remaining bytes stay pending for the next call, and no
+ *   further code is read until they have all gone: pending_buf holds one
+ *   string, so the next would overwrite them.
  *
  * - **EOI requirement:** `finish()` requires that the stream ended with an EOI
  *   code; otherwise it reports `GCOMP_ERR_CORRUPT`. This library does not
@@ -327,7 +329,9 @@ gcomp_status_t lzw_decoder_update(gcomp_decoder_t * decoder,
   if (s != GCOMP_OK) {
     return s;
   }
-  if (state->done) {
+  // A string longer than the windows it is delivered through can take several
+  // calls to go.  Reading another code before it has would overwrite the rest.
+  if (state->done || state->pending_len != 0) {
     return GCOMP_OK;
   }
 
@@ -341,6 +345,7 @@ gcomp_status_t lzw_decoder_update(gcomp_decoder_t * decoder,
 
   for (;;) {
     uint32_t code = 0;
+    const lzw_bitreader_t before = state->reader;
     gcomp_status_t r =
         lzw_bitreader_read_bits(&state->reader, state->current_bits, &code);
     if (r == GCOMP_ERR_LIMIT) {
@@ -365,6 +370,8 @@ gcomp_status_t lzw_decoder_update(gcomp_decoder_t * decoder,
       continue;
     }
     if (code == state->eoi_code) {
+      // The end code's last byte belongs to this stream, padding and all.
+      lzw_bitreader_skip_padding(&state->reader);
       input->used += state->reader.byte_pos;
       state->total_input_bytes += (uint64_t)state->reader.byte_pos;
       state->done = 1;
@@ -374,6 +381,14 @@ gcomp_status_t lzw_decoder_update(gcomp_decoder_t * decoder,
         return s;
       }
       return GCOMP_OK;
+    }
+
+    // The output is full, and the loop came round only to look for the end
+    // code: without that, a buffer of exactly the right size would be reported
+    // as too small.  This code is data, so put it back for the next call.
+    if (output->size == output->used) {
+      state->reader = before;
+      break;
     }
 
     size_t dec_len = 0;
@@ -437,7 +452,7 @@ gcomp_status_t lzw_decoder_update(gcomp_decoder_t * decoder,
       state->total_input_bytes += (uint64_t)state->reader.byte_pos;
       return s;
     }
-    if (output->size - output->used == 0) {
+    if (state->pending_len != 0) {
       input->used += state->reader.byte_pos;
       state->total_input_bytes += (uint64_t)state->reader.byte_pos;
       return GCOMP_OK;
@@ -471,6 +486,9 @@ gcomp_status_t lzw_decoder_finish(
       flush_pending(state, decoder, output, state->total_input_bytes);
   if (s != GCOMP_OK) {
     return s;
+  }
+  if (state->pending_len != 0) {
+    return GCOMP_ERR_LIMIT;
   }
   if (!state->done) {
     return gcomp_decoder_set_error(

@@ -161,6 +161,17 @@ gcomp_status_t lzw_bitreader_read_bits(
   return read_msb(reader, num_bits, out);
 }
 
+void lzw_bitreader_skip_padding(lzw_bitreader_t * reader) {
+  if (!reader) {
+    return;
+  }
+  if (reader->order == LZW_BITIO_MSB && reader->bit_count != 0) {
+    reader->byte_pos++;
+  }
+  reader->bit_buffer = 0;
+  reader->bit_count = 0;
+}
+
 int lzw_bitreader_is_eof(const lzw_bitreader_t * reader) {
   if (!reader) {
     return 1;

@@ -9,6 +9,7 @@
 
 #include "test_helpers.h"
 #include <cstring>
+#include <ghoti.io/compress/compress.h>
 #include <ghoti.io/compress/errors.h>
 #include <ghoti.io/compress/lzw.h>
 #include <ghoti.io/compress/options.h>
@@ -120,6 +121,98 @@ TEST_F(LzwDecoderTest, GifDecodeValidStream) {
   produce_valid_stream(reg_, "gif", data, sizeof(data) - 1, &encoded);
   decode_expect_ok(
       reg_, "gif", encoded.data(), encoded.size(), data, sizeof(data) - 1);
+}
+
+// A run decodes to strings of growing length, up to 99 bytes here, so a small
+// window needs several calls to take one.  The decoder used to read the next
+// code after the second and overwrite what was left.
+TEST_F(LzwDecoderTest, EveryOutputWindowGivesTheSameBytes) {
+  const std::vector<uint8_t> data(5000, 0x42);
+  for (const char * format : {"gif", "tiff"}) {
+    std::vector<uint8_t> encoded;
+    produce_valid_stream(reg_, format, data.data(), data.size(), &encoded);
+    for (size_t window = 1; window <= 130; window++) {
+      gcomp_options_t * opts = nullptr;
+      gcomp_options_create(&opts);
+      gcomp_options_set_string(opts, "lzw.format", format);
+      gcomp_decoder_t * dec = nullptr;
+      ASSERT_EQ(gcomp_decoder_create(reg_, "lzw", opts, &dec), GCOMP_OK);
+
+      std::vector<uint8_t> got;
+      std::vector<uint8_t> out(window);
+      gcomp_buffer_t in_buf = {encoded.data(), encoded.size(), 0};
+      while (in_buf.used < in_buf.size) {
+        gcomp_buffer_t out_buf = {out.data(), window, 0};
+        const size_t before = in_buf.used;
+        ASSERT_EQ(gcomp_decoder_update(dec, &in_buf, &out_buf), GCOMP_OK);
+        got.insert(got.end(), out.begin(), out.begin() + out_buf.used);
+        ASSERT_TRUE(in_buf.used > before || out_buf.used > 0)
+            << format << " window=" << window << ": no progress";
+      }
+      // finish() has to say so while anything is left to deliver.
+      gcomp_status_t s;
+      do {
+        gcomp_buffer_t out_buf = {out.data(), window, 0};
+        s = gcomp_decoder_finish(dec, &out_buf);
+        got.insert(got.end(), out.begin(), out.begin() + out_buf.used);
+      } while (s == GCOMP_ERR_LIMIT && got.size() <= data.size());
+      EXPECT_EQ(s, GCOMP_OK) << format << " window=" << window;
+      EXPECT_EQ(got, data) << format << " window=" << window;
+      gcomp_decoder_destroy(dec);
+      gcomp_options_destroy(opts);
+    }
+  }
+}
+
+// The input ends with a string still undelivered: the end code was cut off.
+TEST_F(LzwDecoderTest, FinishAsksForRoomForTheRestOfAString) {
+  const std::vector<uint8_t> data(5000, 0x42);
+  std::vector<uint8_t> encoded;
+  produce_valid_stream(reg_, "gif", data.data(), data.size(), &encoded);
+
+  gcomp_decoder_t * dec = nullptr;
+  ASSERT_EQ(gcomp_decoder_create(reg_, "lzw", nullptr, &dec), GCOMP_OK);
+  std::vector<uint8_t> out(5000);
+  gcomp_buffer_t in_buf = {encoded.data(), encoded.size() - 1, 0};
+  gcomp_buffer_t out_buf = {out.data(), 4990, 0};
+  ASSERT_EQ(gcomp_decoder_update(dec, &in_buf, &out_buf), GCOMP_OK);
+  ASSERT_EQ(out_buf.used, 4990u);
+  gcomp_buffer_t some = {out.data(), 1, 0};
+  EXPECT_EQ(gcomp_decoder_finish(dec, &some), GCOMP_ERR_LIMIT);
+  EXPECT_EQ(some.used, 1u);
+  gcomp_decoder_destroy(dec);
+}
+
+TEST_F(LzwDecoderTest, ABufferOfExactlyTheRightSizeIsEnough) {
+  for (const char * format : {"gif", "tiff"}) {
+    for (size_t n = 1; n <= 1500; n++) {
+      std::vector<uint8_t> data(n);
+      for (size_t i = 0; i < n; i++) {
+        data[i] = (uint8_t)(i * 7 + i / 13);
+      }
+      std::vector<uint8_t> encoded;
+      produce_valid_stream(reg_, format, data.data(), n, &encoded);
+      gcomp_options_t * opts = nullptr;
+      gcomp_options_create(&opts);
+      gcomp_options_set_string(opts, "lzw.format", format);
+      std::vector<uint8_t> out(n);
+      size_t used = 0;
+      EXPECT_EQ(gcomp_decode_buffer(reg_, "lzw", opts, encoded.data(),
+                    encoded.size(), out.data(), n, &used),
+          GCOMP_OK)
+          << format << " n=" << n;
+      EXPECT_EQ(used, n) << format;
+      EXPECT_EQ(out, data) << format << " n=" << n;
+      // One byte short is still too small.
+      if (n > 1) {
+        EXPECT_EQ(gcomp_decode_buffer(reg_, "lzw", opts, encoded.data(),
+                      encoded.size(), out.data(), n - 1, &used),
+            GCOMP_ERR_LIMIT)
+            << format << " n=" << n;
+      }
+      gcomp_options_destroy(opts);
+    }
+  }
 }
 
 TEST_F(LzwDecoderTest, TiffDecodeValidStream) {

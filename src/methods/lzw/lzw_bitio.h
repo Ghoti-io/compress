@@ -86,6 +86,14 @@ GCOMP_INTERNAL_API gcomp_status_t lzw_bitreader_read_bits(
     lzw_bitreader_t * reader, unsigned num_bits, uint32_t * out);
 
 /**
+ * @brief Take the rest of a byte the last code ended inside.
+ *
+ * The LSB reader takes whole bytes as it goes, so there it only drops the
+ * bits it holds.  The MSB reader leaves such a byte at byte_pos.
+ */
+void lzw_bitreader_skip_padding(lzw_bitreader_t * reader);
+
+/**
  * @brief True when no more bits available.
  */
 int lzw_bitreader_is_eof(const lzw_bitreader_t * reader);
