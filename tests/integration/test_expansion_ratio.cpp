@@ -148,7 +148,7 @@ protected:
 // Test that normal compression/decompression works with default ratio limit
 TEST_F(ExpansionRatioTest, NormalDataWorksWithDefaultLimit) {
   // 1 KB of zeros compresses to a few bytes, ratio ~100-200x
-  // Should be well within the default 1000x limit
+  // Should be well within the fallback limit, 1000x
   std::vector<uint8_t> compressed = createCompressedData(1024);
   ASSERT_FALSE(compressed.empty());
 
@@ -167,7 +167,7 @@ TEST_F(ExpansionRatioTest, HighButLegitimateRatioAllowed) {
   std::vector<uint8_t> compressed = createCompressedData(10 * 1024);
   ASSERT_FALSE(compressed.empty());
 
-  // With default 1000x limit, 10KB data should work
+  // With the fallback limit, 1000x, 10KB data should work
   std::vector<uint8_t> decompressed;
   gcomp_status_t status = decompressWithRatioLimit(
       compressed, GCOMP_DEFAULT_MAX_EXPANSION_RATIO, decompressed);

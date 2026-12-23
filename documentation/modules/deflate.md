@@ -15,7 +15,7 @@ gcomp_encoder_t *enc = NULL;
 gcomp_encoder_create(gcomp_registry_default(), "deflate", NULL, &enc);
 ```
 
-For custom registries or when auto-registration is disabled, register explicitly:
+A registry of your own starts empty, so register the method there explicitly:
 
 ```c
 gcomp_registry_t *custom = NULL;
@@ -23,7 +23,7 @@ gcomp_registry_create(NULL, &custom);
 gcomp_method_deflate_register(custom);  // Now deflate is available
 ```
 
-See [Auto-Registration](../auto-registration.md) for details on disabling auto-registration.
+See [Auto-Registration](../auto-registration.md) for details.
 
 ## Options
 
@@ -133,7 +133,7 @@ The error detail includes the decoder stage where the error occurred:
 The deflate decoder implements multiple layers of protection against malicious inputs:
 
 - **Max output:** Set `limits.max_output_bytes` to cap absolute decompressed size. Default: 512 MiB.
-- **Expansion ratio:** Set `limits.max_expansion_ratio` to limit the ratio of output to input bytes. Default: 1000x (meaning 1 KB compressed → max 1 MB decompressed). This catches "zip bombs" where tiny inputs decompress to massive outputs.
+- **Expansion ratio:** Set `limits.max_expansion_ratio` to limit the ratio of output to input bytes. Default: 1032x (`GCOMP_DEFLATE_MAX_EXPANSION_RATIO`), the most the format can encode, so by default only output that no valid stream could produce is refused. A smaller value also catches "zip bombs", where tiny inputs decompress to massive outputs, and refuses legitimate data that compresses that well.
 - **Memory limits:** Set `limits.max_memory_bytes` to bound decoder working memory. Default: 256 MiB.
 
 **Example: Strict limits for untrusted input**
@@ -145,7 +145,7 @@ gcomp_options_create(&opts);
 // Max 10 MB output
 gcomp_options_set_uint64(opts, "limits.max_output_bytes", 10 * 1024 * 1024);
 
-// Max 100x expansion ratio (stricter than default 1000x)
+// Max 100x expansion ratio (stricter than the default, 1032x)
 gcomp_options_set_uint64(opts, "limits.max_expansion_ratio", 100);
 
 // Max 1 MB working memory

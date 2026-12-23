@@ -23,8 +23,8 @@
  *
  * Main header for the Ghoti.io Compress library.
  *
- * Cross-platform C library implementing streaming compression with no
- * external dependencies.
+ * Cross-platform C library implementing streaming compression. It needs the
+ * Ghoti.io CUtil and Security libraries, and no third-party one.
  */
 
 #ifndef GHOTI_IO_GCOMP_COMPRESS_H
@@ -279,10 +279,10 @@ GCOMP_API gcomp_status_t gcomp_peek(gcomp_registry_t * registry,
 /**
  * @brief Work out which method wrote these bytes
  *
- * Recognises the three formats that carry a magic number - gzip (RFC 1952
- * section 2.3.1), Zstandard (RFC 8878 section 3.1.1) and LZ4 (LZ4 Frame
- * Format) - with near certainty, because four bytes of magic do not occur by
- * accident.
+ * Recognises the five formats that carry a magic number - gzip (RFC 1952
+ * section 2.3.1), Zstandard (RFC 8878 section 3.1.1), LZ4 (LZ4 Frame Format),
+ * bzip2 and xz - with near certainty, because three to six bytes of magic do
+ * not occur by accident.
  *
  * zlib is different and the difference matters. RFC 1950 gives it no magic
  * number, only two header bytes with enough structure to test - a compression
@@ -291,9 +291,10 @@ GCOMP_API gcomp_status_t gcomp_peek(gcomp_registry_t * registry,
  * when nothing else matches, and a caller that cannot afford a wrong answer
  * should treat it as a hint and confirm by decoding.
  *
- * deflate, LZW and RLE begin with data. They are never reported, and a stream
- * in one of them comes back as ::GCOMP_ERR_UNSUPPORTED - which is the honest
- * answer, and better than a guess the caller would act on.
+ * No other method is ever reported. deflate, LZW and RLE, for example, begin
+ * with data, so there is nothing to recognise: such a stream comes back as
+ * ::GCOMP_ERR_UNSUPPORTED, or by chance as zlib, and never as a guess at the
+ * method that wrote it.
  *
  * A stream that opens with skippable frames is stepped over until a frame that
  * identifies itself is reached, because LZ4 and Zstandard share that magic

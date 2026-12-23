@@ -91,12 +91,11 @@ TEST(Peek, ContentSizeMatchesWhatDecodes) {
       // caller to decode once it has a content size: an exact output ceiling
       // instead of the expansion ratio.
       //
-      // This is not a convenience here, it is necessary. The sample compresses
-      // 200,000 bytes to 89, and the default max_expansion_ratio of 1000
-      // refuses to decode it - a legitimate stream, refused for being
-      // compressible (COMPRESS-TODO section 1). A caller that knows the size
-      // has a better bound available and should use it, which is most of the
-      // reason gcomp_peek() exists.
+      // The sample compresses 200,000 bytes to 89, a legitimate stream that a
+      // ratio chosen as a policy (1000, say) would refuse for being
+      // compressible. A caller that knows the size has a better bound
+      // available and should use it, which is most of the reason gcomp_peek()
+      // exists.
       if (info.has_content_size) {
         ASSERT_EQ(gcomp_options_set_uint64(
                       o, "limits.max_output_bytes", info.content_size),

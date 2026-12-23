@@ -82,13 +82,14 @@ extern "C" {
 #endif
 
 /**
- * @brief Macro to control auto-registration at compile time
+ * @brief GCOMP_NO_AUTOREG, an option of building the library
  *
- * Define GCOMP_NO_AUTOREG before including this header to disable
- * auto-registration. This is useful for:
- * - Testing explicit registration behavior
- * - Applications that want full control over which methods are available
- * - Reducing binary size by not linking unused methods
+ * Define GCOMP_NO_AUTOREG for the whole build of the library
+ * (`make EXTRA_CFLAGS=-DGCOMP_NO_AUTOREG`) and no method registers itself: the
+ * default registry starts empty. This header is not installed, and by the time
+ * a program includes one that is, the library has been compiled, so a program
+ * cannot ask for this. One that wants full control over which methods are
+ * available creates a registry of its own.
  *
  * By default (when GCOMP_NO_AUTOREG is NOT defined), methods that use
  * GCOMP_AUTOREG_METHOD will automatically register themselves with the
@@ -168,27 +169,6 @@ extern "C" {
 #define GCOMP_AUTOREG_METHOD(method_name, register_fn) // no-op
 
 #endif // GCOMP_NO_AUTOREG
-
-/**
- * @brief Check if auto-registration is enabled at compile time
- *
- * This macro evaluates to 1 if auto-registration is enabled, 0 otherwise.
- * Useful for conditional code that depends on auto-registration behavior.
- *
- * Example:
- * @code
- * #if GCOMP_AUTOREG_ENABLED
- *     // deflate is already registered
- * #else
- *     gcomp_method_deflate_register(gcomp_registry_default());
- * #endif
- * @endcode
- */
-#ifndef GCOMP_NO_AUTOREG
-#define GCOMP_AUTOREG_ENABLED 1
-#else
-#define GCOMP_AUTOREG_ENABLED 0
-#endif
 
 #ifdef __cplusplus
 }

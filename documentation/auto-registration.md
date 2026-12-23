@@ -29,46 +29,35 @@ Auto-registration uses platform-specific mechanisms to run initialization code a
 | MSVC | `.CRT$XCU` section (C runtime startup) |
 | MinGW | `__attribute__((constructor))` |
 
-On unsupported compilers, auto-registration is disabled and methods must be registered explicitly.
+On other compilers nothing is registered automatically, and methods must be registered explicitly.
 
-## Disabling Auto-Registration
+## Choosing the Methods Yourself
 
-Define `GCOMP_NO_AUTOREG` before including any compress headers to disable auto-registration:
+Whether the methods register themselves was settled when the library was built. Nothing a program defines before including a header can change it, and the default registry has no way to take a method out again.
 
-```c
-#define GCOMP_NO_AUTOREG
-#include <ghoti.io/compress/compress.h>
-#include <ghoti.io/compress/deflate.h>
+A program that wants to say exactly which methods can be reached makes a registry of its own (see [Custom Registries](#custom-registries)) and passes that one to every call. A registry it made holds only what it registered, whatever the default registry holds. Passing `NULL` means the default registry.
 
-int main(void) {
-    // deflate is NOT auto-registered; must register explicitly
-    gcomp_method_deflate_register(gcomp_registry_default());
-    // ...
-}
+### Building the library without auto-registration
+
+`GCOMP_NO_AUTOREG` is an option of the library's own build:
+
+```bash
+make EXTRA_CFLAGS=-DGCOMP_NO_AUTOREG
 ```
 
-Reasons to disable auto-registration:
-
-- **Testing:** Verify explicit registration behavior
-- **Control:** Choose exactly which methods are available
-- **Binary size:** Avoid linking unused method implementations
-- **Determinism:** Ensure predictable initialization order
-
-## Checking Auto-Registration Status
-
-Use the `GCOMP_AUTOREG_ENABLED` macro to check at compile time:
+The default registry of such a library starts empty, for every program that uses it. Each program then registers what it needs before its first call, and the calls are the same as with an ordinary library:
 
 ```c
-#include <ghoti.io/compress/compress.h>
-#include <ghoti.io/compress/deflate.h>
+gcomp_method_deflate_register(gcomp_registry_default());
+```
 
-int main(void) {
-#if !GCOMP_AUTOREG_ENABLED
-    // Auto-registration disabled; register manually
-    gcomp_method_deflate_register(gcomp_registry_default());
-#endif
-    // deflate is now available regardless of auto-registration setting
-    // ...
+The library's own tests expect the methods to be registered, so they do not pass in such a build.
+
+A program that has to work with either kind makes the same call: where the method is already there, it does nothing and returns `GCOMP_OK`. To ask instead, look for the method:
+
+```c
+if (!gcomp_registry_find(gcomp_registry_default(), "deflate")) {
+    // not registered
 }
 ```
 
@@ -78,11 +67,25 @@ The following methods are auto-registered by default:
 
 | Method | Header | Registration Function |
 |--------|--------|----------------------|
+| `bcj` | `<ghoti.io/compress/filter.h>` | `gcomp_method_bcj_register()` |
+| `brotli` | `<ghoti.io/compress/brotli.h>` | `gcomp_method_brotli_register()` |
+| `bzip2` | `<ghoti.io/compress/bzip2.h>` | `gcomp_method_bzip2_register()` |
 | `deflate` | `<ghoti.io/compress/deflate.h>` | `gcomp_method_deflate_register()` |
+| `deflate64` | `<ghoti.io/compress/deflate64.h>` | `gcomp_method_deflate64_register()` |
+| `delta` | `<ghoti.io/compress/filter.h>` | `gcomp_method_delta_register()` |
 | `gzip` | `<ghoti.io/compress/gzip.h>` | `gcomp_method_gzip_register()` |
+| `implode` | `<ghoti.io/compress/implode.h>` | `gcomp_method_implode_register()` |
 | `lz4` | `<ghoti.io/compress/lz4.h>` | `gcomp_method_lz4_register()` |
+| `lzma` | `<ghoti.io/compress/lzma.h>` | `gcomp_method_lzma_register()` |
+| `lzma2` | `<ghoti.io/compress/lzma.h>` | `gcomp_method_lzma2_register()` |
 | `lzw` | `<ghoti.io/compress/lzw.h>` | `gcomp_method_lzw_register()` |
+| `ppmd7` | `<ghoti.io/compress/ppmd.h>` | `gcomp_method_ppmd7_register()` |
+| `ppmd8` | `<ghoti.io/compress/ppmd.h>` | `gcomp_method_ppmd8_register()` |
+| `reduce` | `<ghoti.io/compress/reduce.h>` | `gcomp_method_reduce_register()` |
 | `rle` | `<ghoti.io/compress/rle.h>` | `gcomp_method_rle_register()` |
+| `shrink` | `<ghoti.io/compress/shrink.h>` | `gcomp_method_shrink_register()` |
+| `xz` | `<ghoti.io/compress/xz.h>` | `gcomp_method_xz_register()` |
+| `zlib` | `<ghoti.io/compress/zlib.h>` | `gcomp_method_zlib_register()` |
 | `zstd` | `<ghoti.io/compress/zstd.h>` | `gcomp_method_zstd_register()` |
 
 ## Custom Registries

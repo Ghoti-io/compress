@@ -60,6 +60,7 @@ sudo make install
 |--------|-------------|
 | `make test` | Build and run all unit tests, and the gates |
 | `make check-harden` | Fail if the compiler took none of the hardening flags; on Linux, also unless the shared library has stack canaries, checked copies (`_FORTIFY_SOURCE`) and full RELRO, and stack-clash protection and `-fcf-protection` change the code where the compiler has them |
+| `make check-autoreg-table` | Fail if the table of methods in `auto-registration.md` is not the set of methods that register themselves |
 | `make test-quiet` | Run tests with minimal output |
 | `make test-debug` | Run tests in debug mode |
 | `make test-asan` | Run tests with AddressSanitizer + UBSan |
@@ -193,9 +194,14 @@ compress/
 
 ## Dependencies
 
-### No Runtime Dependencies
+### Libraries
 
-The library has **no external runtime dependencies**. It is self-contained and uses only standard C library functions.
+| Dependency | Purpose |
+|------------|---------|
+| [CUtil](https://github.com/Ghoti-io/cutil) | Memory allocation, threads and other portable basics |
+| [Security](https://github.com/Ghoti-io/security) | The SHA-256 that an xz stream may carry as its check |
+
+Both are found through pkg-config, and are needed to build the library and to run a program that uses it. There is no third-party dependency.
 
 ### Build-Time Dependencies
 

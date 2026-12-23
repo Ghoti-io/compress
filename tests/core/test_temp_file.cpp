@@ -5,8 +5,8 @@
  *
  * The helper is test infrastructure, which is exactly why it is tested:
  * twelve suites now depend on it, and a helper that silently stopped creating
- * files would turn all nine green for the wrong reason - the shape recorded
- * in `COMPRESS-TODO` as an absent oracle that skips instead of failing.
+ * files would turn all of them green for the wrong reason, as an absent
+ * oracle that skips instead of failing does.
  *
  * Copyright 2026 by Corey Pennycuff
  */

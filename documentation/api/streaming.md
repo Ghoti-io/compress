@@ -512,7 +512,7 @@ The library provides several safety limits to protect against resource exhaustio
 
 The `limits.max_expansion_ratio` option protects against "decompression bombs" - maliciously crafted archives that decompress to massive outputs from tiny inputs (e.g., a 42 KB file that expands to 4.5 PB).
 
-The ratio is calculated as `output_bytes / input_bytes`. With the default limit of 1000:
+The ratio is calculated as `output_bytes / input_bytes`. With a limit of 1000, for example:
 - 1 KB input → max 1 MB output
 - 1 MB input → max 1 GB output
 

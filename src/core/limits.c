@@ -37,8 +37,11 @@
  *    used by decoders (state structs, buffers, Huffman tables). Default: 256 MiB.
  *
  * 3. **Expansion ratio limits** (`limits.max_expansion_ratio`) - Caps the
- *    ratio of output bytes to input bytes. Default: 1000x. This specifically
- *    targets "decompression bombs" where a tiny input expands to massive output.
+ *    ratio of output bytes to input bytes. Default: each format's own ceiling
+ *    (1032x for deflate, 32768x for zstd), the most it can encode, so at the
+ *    default only output the format could not have produced is refused. A
+ *    smaller limit is the caller's policy against "decompression bombs", where
+ *    a tiny input expands to massive output.
  *
  * ## Expansion Ratio Algorithm
  *
@@ -200,10 +203,11 @@ gcomp_status_t gcomp_limits_check_memory(size_t current, uint64_t limit) {
  *
  * ## Typical Values
  *
- * - Default ratio_limit: 1000 (1 KB input → max 1 MB output)
- * - For highly compressible data (e.g., all zeros), the actual ratio can be
- *   very high (10000x or more). Users processing trusted data may want to
- *   increase or disable the limit.
+ * - Default ratio_limit: the ceiling of the format, which each method passes
+ *   (its GCOMP_*_MAX_EXPANSION_RATIO). GCOMP_DEFAULT_MAX_EXPANSION_RATIO, 1000,
+ *   is for a method whose ceiling nobody has worked out; none here uses it.
+ * - For highly compressible data (e.g., all zeros), the actual ratio comes
+ *   close to that ceiling, so a smaller limit refuses such data.
  * - For security-sensitive contexts processing untrusted input, a lower
  *   limit (e.g., 100) provides stronger protection.
  *

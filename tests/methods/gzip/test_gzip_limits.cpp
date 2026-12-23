@@ -229,7 +229,7 @@ TEST_F(GzipLimitsTest, ExpansionRatioAllowsReasonable) {
   gcomp_status_t status = gcomp_options_create(&opts);
   ASSERT_EQ(status, GCOMP_OK);
 
-  // Set generous expansion ratio (1000x - the default)
+  // Set generous expansion ratio (1000x, just under the default of 1032x)
   status = gcomp_options_set_uint64(opts, "limits.max_expansion_ratio", 1000);
   ASSERT_EQ(status, GCOMP_OK);
 

@@ -54,8 +54,8 @@
  * function that registers deflate with the default registry. This runs before
  * `main()` and allows immediate use without explicit initialization.
  *
- * To disable auto-registration, define `GCOMP_NO_AUTOREG` before including
- * library headers. See `documentation/auto-registration.md` for details.
+ * A library built with `GCOMP_NO_AUTOREG` defined does without it. See
+ * `documentation/auto-registration.md` for details.
  *
  * ## Thread Safety
  *
@@ -450,7 +450,7 @@ static const gcomp_method_t g_deflate_method = {
 // Most applications don't need to call this directly because auto-registration
 // handles it. Use explicit registration when:
 // - Using a custom registry (not the default)
-// - Auto-registration is disabled (GCOMP_NO_AUTOREG defined)
+// - The library was built without auto-registration (GCOMP_NO_AUTOREG)
 // - Error handling for registration failure is required
 //
 
@@ -472,6 +472,7 @@ gcomp_status_t gcomp_method_deflate_register(gcomp_registry_t * registry) {
 // - MSVC: Function pointer in .CRT$XCU section
 // - Errors are silently ignored (void cast on return value)
 //
-// Define GCOMP_NO_AUTOREG to disable this and require explicit registration.
+// A library built with GCOMP_NO_AUTOREG has none of this, and requires explicit
+// registration.
 //
 GCOMP_AUTOREG_METHOD(deflate, gcomp_method_deflate_register)

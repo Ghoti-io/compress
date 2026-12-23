@@ -528,6 +528,7 @@ TESTFLAGS_PC := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --l
 # mangle_path check-symbols is right to reject in a shipping library and
 # wrong to reject in an instrumented one. Spelled as text's TEST_GATES is.
 TEST_GATES ?= check-symbols check-harden check-clean-guard check-aliasing check-test-build check-stamps \
+	check-autoreg-table \
 	check-oracle-coverage \
 	check-san-report check-sanitizer-build
 
@@ -2231,6 +2232,10 @@ ifeq ($(OS_NAME), Linux)
 else
 	@printf "check-symbols: skipped (Linux only)\n"
 endif
+
+.PHONY: check-autoreg-table
+check-autoreg-table: ## Fail if the documented table of methods is not the set that register themselves
+	@tools/check-autoreg-table.sh
 
 ####################################################################
 # Dependency-check guard

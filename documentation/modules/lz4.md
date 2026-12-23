@@ -17,7 +17,7 @@ gcomp_encoder_t *enc = NULL;
 gcomp_encoder_create(gcomp_registry_default(), "lz4", NULL, &enc);
 ```
 
-For custom registries or when auto-registration is disabled, register explicitly:
+A registry of your own starts empty, so register the method there explicitly:
 
 ```c
 gcomp_registry_t *custom = NULL;
@@ -25,7 +25,7 @@ gcomp_registry_create(NULL, &custom);
 gcomp_method_lz4_register(custom);  // Now lz4 is available
 ```
 
-See [Auto-Registration](../auto-registration.md) for details on disabling auto-registration.
+See [Auto-Registration](../auto-registration.md) for details.
 
 ## Architecture
 

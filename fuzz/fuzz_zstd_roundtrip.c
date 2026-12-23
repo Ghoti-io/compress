@@ -196,13 +196,10 @@ int main(GCOMP_MAYBE_UNUSED(int argc), GCOMP_MAYBE_UNUSED(char ** argv)) {
 
   // What the decoder is told, for every configuration below.
   //
-  // Without it the decode runs under the default limits.max_expansion_ratio of
-  // 1000:1 and refuses the encoder's own output for anything that compresses
-  // harder than that - two of the 1,780 tracked regression inputs do, at
-  // 1179:1 and 1429:1. A roundtrip harness is asking whether the pair agrees
-  // with itself, and a ratio guard aimed at hostile input is not part of that
-  // question. The output buffer is the bound that matters here and it is
-  // already fixed.
+  // The expansion ratio is off. A roundtrip harness is asking whether the pair
+  // agrees with itself, and a ratio guard aimed at hostile input is not part of
+  // that question, whatever its default is (the format's ceiling, 32768:1). The
+  // output buffer is the bound that matters here and it is already fixed.
   gcomp_options_t * dec_opts = NULL;
   gcomp_options_create(&dec_opts);
   if (dec_opts) {

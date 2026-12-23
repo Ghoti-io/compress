@@ -4,8 +4,8 @@
  * One temporary file for the whole test suite, built on cutil.
  *
  * Twelve test files each carried a private copy of this.  Nine of them had a
- * `#ifdef _WIN32` half that has never been compiled - `COMPRESS-TODO`
- * section 5: Windows is untested.  The POSIX halves came in three shapes, and
+ * `#ifdef _WIN32` half that has never been compiled: Windows is
+ * untested.  The POSIX halves came in three shapes, and
  * all three were worse than the one call that replaces them:
  *
  *   - `mkstemps()` into a hardcoded `"/tmp"`, ignoring `TMPDIR`.

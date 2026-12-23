@@ -15,7 +15,7 @@ gcomp_encoder_t *enc = NULL;
 gcomp_encoder_create(gcomp_registry_default(), "gzip", NULL, &enc);
 ```
 
-For custom registries or when auto-registration is disabled, register explicitly:
+A registry of your own starts empty, so register the method there explicitly:
 
 ```c
 gcomp_registry_t *custom = NULL;
@@ -26,7 +26,7 @@ gcomp_method_gzip_register(custom);     // Now gzip is available
 
 **Note:** The gzip method requires the deflate method to be registered first. With auto-registration, this is handled automatically.
 
-See [Auto-Registration](../auto-registration.md) for details on disabling auto-registration.
+See [Auto-Registration](../auto-registration.md) for details.
 
 ## Architecture
 

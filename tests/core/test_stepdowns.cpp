@@ -73,12 +73,10 @@ std::vector<NamedInput> Shapes() {
   // emit as a literal.  This is the shape that sent six of eight Zstandard
   // blocks to stored blocks.
   //
-  // It has to stay this side of a decompression bomb: one phrase repeated
-  // would compress by a factor of seven thousand, and the decoder's default
-  // expansion limit of 1000 (GCOMP_DEFAULT_MAX_EXPANSION_RATIO) refuses that
-  // - correctly, and it would be the limit under test rather than the
-  // encoder.  Drawing from a handful of phrases keeps the ratio realistic
-  // while still leaving later blocks nothing new to say.
+  // One phrase repeated would compress by a factor of seven thousand, which
+  // is a decompression bomb and not data.  Drawing from a handful of phrases
+  // keeps the ratio realistic while still leaving later blocks nothing new to
+  // say.
   static const char * phrases[] = {"alpha-", "bravo-", "charlie-", "delta-",
       "echo-", "foxtrot-", "golf-", "hotel-"};
   shapes.push_back({"highly repetitive", Repeat(phrases, 8, kSize, 3u)});

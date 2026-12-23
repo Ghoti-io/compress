@@ -134,10 +134,10 @@ TEST(AllocApi, RoundTripsIncompressibleData) {
 /**
  * @brief Data that compresses to almost nothing.
  *
- * A megabyte of one byte goes to a few dozen bytes, which is a ratio far past
- * the 1000:1 the expansion-ratio limit defaults to. Decoding it is what
- * gcomp_decode_alloc() has to get right: the frame states its size, so there is
- * an exact ceiling available and the ratio's guess is not needed.
+ * A megabyte of one byte goes to a few dozen bytes, which is a ratio close to
+ * the most the format can encode. Decoding it is what gcomp_decode_alloc() has
+ * to get right: the frame states its size, so there is an exact ceiling
+ * available and the ratio's guess is not needed.
  *
  * For a format that does not state a size, the ratio still applies - so the
  * ones that do not are given a limit the caller sets, which is what a caller

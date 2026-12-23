@@ -154,8 +154,9 @@ There is no registry parameter: which format wrote a stream is a property of
 the bytes.
 
 **What it recognises with confidence** — gzip (`1f 8b 08`), zstd
-(`28 b5 2f fd`) and lz4 (`04 22 4d 18`). Four bytes of magic do not occur by
-accident.
+(`28 b5 2f fd`), lz4 (`04 22 4d 18`), bzip2 (`42 5a 68` and a level digit, `31`
+to `39`) and xz (`fd 37 7a 58 5a 00`). Three to six bytes of magic do not occur
+by accident.
 
 **What it guesses at** — zlib has no magic number. RFC 1950 gives it two header
 bytes with enough structure to test: a compression method of 8 (one byte value
@@ -165,9 +166,10 @@ measured figure, not the one in 31 that the divisibility test alone suggests.
 zlib is reported only when nothing else matches. If a wrong answer is
 expensive, treat it as a hint and confirm by decoding.
 
-**What it will not guess at** — deflate, LZW and RLE begin with data. They are
-never reported; a stream in one of them comes back `GCOMP_ERR_UNSUPPORTED`.
-That is better than a guess the caller would act on.
+**What it will not guess at** — every other method. deflate, LZW and RLE, for
+example, begin with data, so there is nothing to recognise. They are never
+reported: such a stream comes back `GCOMP_ERR_UNSUPPORTED`, or by chance as
+zlib.
 
 Skippable frames are stepped over until a frame that identifies itself is
 reached, for the reason given above.

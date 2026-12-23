@@ -309,10 +309,9 @@ std::vector<uint8_t> RepeatingBytes(size_t total, size_t period) {
 // repetitive data.  The shared decode() helper sizes its output buffer at a
 // hundred times the compressed length, which is a fine guess for ordinary
 // data and far too small here -- 300 KB of one repeated byte compresses to a
-// few dozen.  And that same ratio trips the expansion limit, which defaults
-// to 1000x and exists to stop a decompression bomb: this input *is* one, on
-// purpose, because a match that repeats one byte for a long way is exactly
-// what the copy has to get right.
+// few dozen.  And the expansion limit exists to stop a decompression bomb:
+// this input *is* one, on purpose, because a match that repeats one byte for a
+// long way is exactly what the copy has to get right.
 std::vector<uint8_t> ZstdDecodeExpecting(gcomp_registry_t * registry,
     const std::vector<uint8_t> & encoded, size_t expected_size,
     gcomp_status_t * status_out) {

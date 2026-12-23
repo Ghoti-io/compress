@@ -285,11 +285,10 @@ gcomp_status_t gcomp_decode_alloc(gcomp_registry_t * registry,
   // against the expansion ratio.
   //
   // The ratio exists to bound output for a stream that does not say how large
-  // it is, and it does that by guessing: at its 1000:1 default it refuses any
-  // stream that compresses harder than that, which ordinary data does.  A
-  // 200 KB run of structured text goes to 89 bytes here - 2247:1 - and is
-  // refused, which is COMPRESS-TODO section 1 and is what `image` works around
-  // by hand.
+  // it is, and it does that by guessing.  Its default is the most the format
+  // can encode, and refuses nothing legitimate; a caller's smaller one refuses
+  // any stream that compresses harder than that, which ordinary data does.  A
+  // 200 KB run of structured text goes to 89 bytes here, 2247:1.
   //
   // An exact ceiling is strictly the safer of the two, not a relaxation: the
   // output cannot exceed the declared size, the declared size has already been
