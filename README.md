@@ -1,165 +1,256 @@
 # Ghoti.io Compress
 
-Streaming compression in C. Checksums (CRC-32, Adler-32, xxHash) and a
-method registry sit beside the methods.
+Compress and decompress data from C: gzip, zstd, LZ4, Brotli, xz, bzip2 and
+more, all through the same few functions. Hand it a whole buffer, or feed it a
+stream a piece at a time.
 
-## Methods
+It is written in C17, works from C++, and is part of the
+[Ghoti.io suite](https://github.com/Ghoti-io/suite). Every format is
+implemented here, so there is no zlib or liblzma to install. To open a ZIP, tar
+or 7z file, see [Ghoti.io Archive](https://github.com/Ghoti-io/archive).
 
-This is what the library implements. Each method is written here against
-libc.
+**Contents:** [A first look](#a-first-look) · [Get it](#get-it) · [Which method?](#which-method) · [What's in the box](#whats-in-the-box) · [More examples](#more-examples) · [Good to know](#good-to-know) · [Learn more](#learn-more) · [Platforms](#platforms-and-status) · [Working on Compress](#working-on-compress)
 
-- Deflate (RFC 1951), zlib (RFC 1950) and gzip (RFC 1952).
-- Brotli (RFC 7932), LZ4, LZW, RLE and zstd.
+## A first look
 
-## Before you call it
-
-- `GCOMP_ERR_LIMIT` means the output buffer is full and the stream is not finished. Call again with more room. `GCOMP_OK` from a finish means the stream is complete.
-- Encoded bytes do not depend on how small that buffer was.
-- `gcomp_encoder_flush()` hands a peer everything consumed so far without ending the stream.
-- `gcomp_registry_default()` already holds the eight methods. A caller can build a registry of its own.
-
-| Method | What it means here |
-| --- | --- |
-| `"deflate"` | RFC 1951. |
-| `"deflate64"` | Deflate with a 64 KiB window, matches to 65538 bytes and distance codes 30 and 31: ZIP method 9 and a 7z coder, raw like `"deflate"`. |
-| `"ppmd7"`, `"ppmd8"` | PPMd variant H as 7z uses it, and variant I as ZIP method 98 does. The best ratio here on text; slow both ways, and a decoder needs the encoder's memory. The streams are byte for byte 7-Zip's. |
-| `"shrink"`, `"reduce"`, `"implode"` | ZIP methods 1, 2 to 5 and 6, from PKWARE's APPNOTE: raw streams, with the sizes and flags a ZIP member records given as options. For reading old archives; write them only to test. |
-| `"zlib"` | RFC 1950. |
-| `"gzip"` | RFC 1952. |
-| `"lz4"` | `threads.count` encodes blocks in parallel. That output is byte-identical to the single-threaded stream. |
-| `"brotli"` | RFC 7932. Level 1 (the default) to 5 write LZ77 and Huffman, matching across the whole window, harder at each step; level 0 stores uncompressed meta-blocks. The decoder reads the format. |
-| `"bzip2"` | Streams of Burrows-Wheeler blocks, as `bzip2` and libbz2 write them. The encoder sorts with SA-IS and is within a few bytes of libbz2's size and as fast; a flush ends the stream. |
-| `"xz"` | The xz container: streams of blocks, each a chain of filters ending in LZMA2, with a CRC-32, CRC-64 or SHA-256 check and an index. Read and written as `xz` and liblzma do, including several blocks, several streams and the filters above. |
-| `"delta"`, `"bcj"` | Filters, not compressors: a byte-wise difference, and the branch converters for x86, PowerPC, IA-64, ARM, ARM Thumb, SPARC, ARM64 and RISC-V. Same size in and out, no header, exact in both directions, and xz's own, so an xz stream carries them. |
-| `"lzma"`, `"lzma2"` | LZMA-alone (`.lzma`, or raw with `lzma.raw`) and the LZMA2 chunk framing. The encoder is within a few percent of liblzma's size and time at every preset. |
-| `"lzw"`, `"rle"` | The same registry, the same buffer rule. |
-| `"zstd"` | `threads.count` encodes blocks in parallel. `seekable.h` is random access into a seekable frame. |
-
-## Examples
+This program, `show.c`, compresses a string and gets it back:
 
 ```c
 #include <ghoti.io/compress/compress.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 int main(void) {
-  const char * message = "Hello, Compression!";
-  size_t message_len = strlen(message);
-  gcomp_registry_t * registry = gcomp_registry_default();
-
-  size_t compressed_capacity = message_len + 256;
-  uint8_t * compressed = malloc(compressed_capacity);
-  size_t compressed_size = 0;
-  gcomp_status_t status = gcomp_encode_buffer(registry, "deflate", NULL,
-      message, message_len, compressed, compressed_capacity, &compressed_size);
-  if (status != GCOMP_OK) {
-    fprintf(stderr, "%s\n", gcomp_status_to_string(status));
-    free(compressed);
-    return 1;
+  char text[1000] = "";
+  while (strlen(text) + strlen("row, row, row your boat\n") < sizeof(text)) {
+    strcat(text, "row, row, row your boat\n");
   }
 
-  uint8_t * plain = malloc(message_len);
+  // The first NULL is the usual set of methods, the second the usual options.
+  void * packed = NULL;
+  size_t packed_size = 0;
+  gcomp_status_t status = gcomp_encode_alloc(NULL, "zstd", NULL, text,
+      strlen(text), &packed, &packed_size);
+
+  void * plain = NULL;
   size_t plain_size = 0;
-  status = gcomp_decode_buffer(registry, "deflate", NULL,
-      compressed, compressed_size, plain, message_len, &plain_size);
-  free(compressed);
-  free(plain);
+  if (status == GCOMP_OK) {
+    status = gcomp_decode_alloc(NULL, "zstd", NULL, packed, packed_size,
+        &plain, &plain_size);
+  }
+
+  if (status == GCOMP_OK) {
+    printf("%zu bytes became %zu, and %zu again\n", strlen(text), packed_size,
+        plain_size);
+  }
+  else {
+    fprintf(stderr, "%s\n", gcomp_status_to_string(status));
+  }
+
+  gcomp_buffer_free(NULL, plain);
+  gcomp_buffer_free(NULL, packed);
   return status == GCOMP_OK ? 0 : 1;
 }
 ```
 
-It prints nothing. A zero exit status is the round trip succeeding.
-`examples/gzip_file.c` compresses a file. `examples/chunked_streaming.c`
-feeds a stream through a fixed output buffer.
+It prints `984 bytes became 35, and 984 again`.
 
-## Compile and link
+To use another format, change `"zstd"`.
 
-Once the library is installed, pkg-config carries the include path, the
-library, and its dependencies:
+## Get it
+
+Compress comes with the Ghoti.io suite. Follow the
+[suite's instructions](https://github.com/Ghoti-io/suite) to build and install
+the libraries, then compile your program with:
 
 ```bash
 cc -o show show.c $(pkg-config --cflags --libs ghoti.io-compress-0)
 ```
 
-The module name ends in the major version, `-0` for this release, so two
-majors can be installed side by side. A build made with `make BRANCH=-dev`
-installs `ghoti.io-compress-dev` instead.
+The suite's "Use a library in your program" section covers the setup this
+command needs.
 
-## Building the library
+## Which method?
 
-[cutil](https://github.com/Ghoti-io/cutil) and
-[security](https://github.com/Ghoti-io/security) must already be installed
-where pkg-config can see them. A dependency it cannot find is a hard error
-naming the fix. No other library implements a method.
+You choose a method by its name. All of them compress and decompress.
 
-```bash
-make
-make test
-sudo make install
+| Name | Good for | Guide |
+| --- | --- | --- |
+| `"zstd"` | A good first choice: fast, with small results | [zstd](documentation/modules/zstd.md) |
+| `"lz4"` | Speed above all | [lz4](documentation/modules/lz4.md) |
+| `"gzip"` | `.gz` files, and anything that must open everywhere | [gzip](documentation/modules/gzip.md) |
+| `"zlib"`, `"deflate"` | The same compression inside other formats, such as PNG and ZIP | [zlib](documentation/modules/zlib.md), [deflate](documentation/modules/deflate.md) |
+| `"brotli"` | Web content | [brotli](documentation/modules/brotli.md) |
+| `"xz"`, `"lzma"`, `"lzma2"` | Small files, when time matters less | [xz](documentation/modules/xz.md), [lzma](documentation/modules/lzma.md) |
+| `"bzip2"` | `.bz2` files | [bzip2](documentation/modules/bzip2.md) |
+| `"ppmd7"`, `"ppmd8"` | Small results on text; slow, and heavy on memory | [ppmd](documentation/modules/ppmd.md) |
+| `"lzw"`, `"rle"` | Older formats, such as GIF and TIFF | [lzw](documentation/modules/lzw.md), [rle](documentation/modules/rle.md) |
+
+A few more are here for reading ZIP and 7z archives:
+[`"deflate64"`](documentation/modules/deflate64.md),
+[`"shrink"`](documentation/modules/shrink.md),
+[`"reduce"`](documentation/modules/reduce.md) and
+[`"implode"`](documentation/modules/implode.md).
+[`"delta"` and `"bcj"`](documentation/modules/filters.md) do not make data
+smaller; they rearrange it so that another method can do better.
+
+## What's in the box
+
+[`compress.h`](include/ghoti.io/compress/compress.h) has the functions for whole
+buffers.
+
+| I want to... | Header | Start with |
+| --- | --- | --- |
+| Compress or decompress a buffer | [`compress.h`](include/ghoti.io/compress/compress.h) | `gcomp_encode_alloc()`, `gcomp_decode_alloc()` |
+| Do the same into memory I supply | [`compress.h`](include/ghoti.io/compress/compress.h) | `gcomp_encode_bound()`, `gcomp_encode_buffer()`, `gcomp_decode_buffer()` |
+| Find out how a file was compressed | [`compress.h`](include/ghoti.io/compress/compress.h) | `gcomp_detect()` |
+| Compress a file, a socket or any other stream | [`stream.h`](include/ghoti.io/compress/stream.h) | `gcomp_encode_stream_cb()`, `gcomp_decode_stream_cb()` |
+| Feed in data as it arrives | [`stream.h`](include/ghoti.io/compress/stream.h) | `gcomp_encoder_create()`, `gcomp_decoder_create()` |
+| Set the level, threads or a safety limit | [`options.h`](include/ghoti.io/compress/options.h) | `gcomp_options_create()` |
+| Read from the middle of a compressed file | [`seekable.h`](include/ghoti.io/compress/seekable.h) | `gcomp_seekable_open_buffer()` |
+| Compress many small, similar messages | [`dict.h`](include/ghoti.io/compress/dict.h) | `gcomp_dict_train()` |
+| Compute a checksum | [`crc32.h`](include/ghoti.io/compress/crc32.h), [`adler32.h`](include/ghoti.io/compress/adler32.h), [`xxhash32.h`](include/ghoti.io/compress/xxhash32.h), [`xxhash64.h`](include/ghoti.io/compress/xxhash64.h) | `gcomp_crc32()` |
+
+## More examples
+
+### Compress a stream
+
+This is a small `gzip`: it reads standard input and writes standard output,
+using little memory however long the input is.
+
+```c
+#include <ghoti.io/compress/compress.h>
+#include <ghoti.io/compress/stream.h>
+#include <stdio.h>
+
+static gcomp_status_t read_file(void * ctx, uint8_t * dst, size_t cap,
+    size_t * out_n) {
+  *out_n = fread(dst, 1, cap, ctx);  // Reading 0 bytes means the end.
+  return ferror((FILE *)ctx) ? GCOMP_ERR_IO : GCOMP_OK;
+}
+
+static gcomp_status_t write_file(void * ctx, const uint8_t * src, size_t n,
+    size_t * out_n) {
+  *out_n = fwrite(src, 1, n, ctx);
+  return *out_n == n ? GCOMP_OK : GCOMP_ERR_IO;
+}
+
+int main(void) {
+  gcomp_status_t status = gcomp_encode_stream_cb(NULL, "gzip", NULL,
+      read_file, stdin, write_file, stdout);
+  if (status != GCOMP_OK) {
+    fprintf(stderr, "%s\n", gcomp_status_to_string(status));
+    return 1;
+  }
+  return 0;
+}
 ```
 
-From the parent of a suite checkout:
+### Set options
+
+Options have names, and each method's guide lists its own.
+
+```c
+#include <ghoti.io/compress/compress.h>
+#include <ghoti.io/compress/options.h>
+#include <stdio.h>
+
+int main(void) {
+  static char data[1000000];  // A megabyte of zeros.
+  void * packed = NULL;
+  size_t packed_size = 0;
+
+  gcomp_options_t * options = NULL;
+  gcomp_status_t status = gcomp_options_create(&options);
+  if (status == GCOMP_OK) {
+    status = gcomp_options_set_int64(options, "zstd.level", 10);
+  }
+  if (status == GCOMP_OK) {
+    status = gcomp_options_set_uint64(options, "threads.count", 4);
+  }
+  if (status == GCOMP_OK) {
+    status = gcomp_encode_alloc(NULL, "zstd", options, data, sizeof(data),
+        &packed, &packed_size);
+  }
+
+  printf("%s\n", gcomp_status_to_string(status));
+  gcomp_buffer_free(NULL, packed);
+  gcomp_options_destroy(options);
+  return status == GCOMP_OK ? 0 : 1;
+}
+```
+
+There are more programs in [`examples/`](examples).
+
+## Good to know
+
+- **Set a size limit for input you don't trust.** A tiny file can expand to an
+  enormous one. `gcomp_decode_alloc()` stops at 512 MiB unless you set
+  `limits.max_output_bytes`. When you decode a stream, set that option yourself:
+  some methods have the same default, but Brotli, bzip2, xz, LZMA and PPMd have
+  none.
+- **`GCOMP_ERR_LIMIT` often means "more room, please".** When you supply the
+  output buffer, it says the buffer is full. In a stream, call again with more
+  room and carry on.
+- **A misspelled option is an error,** except in `"gzip"` and `"zlib"`, which
+  ignore names they don't know.
+- **`.gz` files can hold several parts.** Only the first is read unless you set
+  `gzip.concat` to true.
+- **Not every format can be recognized.** `gcomp_detect()` knows zstd, LZ4, gzip,
+  bzip2 and xz, and makes a good guess at zlib. The others have no marker at the
+  start, so you must know what you have.
+- **One thread for each encoder or decoder.** The methods are set up before
+  `main()` runs, and any thread can use them.
+- **Free what `..._alloc()` gives you** with `gcomp_buffer_free()`, not `free()`.
+
+## Learn more
+
+- **Using it:** [streaming](documentation/api/streaming.md),
+  [errors](documentation/api/errors.md),
+  [safety limits](documentation/api/limits.md),
+  [dictionaries](documentation/api/dictionaries.md),
+  [reading from the middle](documentation/api/seekable.md),
+  [threads](documentation/threading.md)
+- **When something goes wrong:** [troubleshooting](documentation/troubleshooting.md)
+- **How it is built:** [architecture](documentation/architecture.md),
+  [building](documentation/building.md),
+  [testing](documentation/testing/testing.md)
+
+For the full reference, run `make docs` and open `docs/html/index.html`.
+
+## Platforms and status
+
+Compress has not had its first release, so its API can still change.
+
+| Platform | State |
+| --- | --- |
+| Linux | The main platform, tested with every change |
+| Windows | Has run on Windows 11, built with MinGW; tested less often than Linux. Newer methods have not been run there |
+| macOS | Has build support, but no confirmed test results |
+
+## Working on Compress
+
+Compress needs [CUtil](https://github.com/Ghoti-io/cutil), for memory and
+threads, and [Security](https://github.com/Ghoti-io/security), for the SHA-256
+check in xz files. The suite installs them for you. The tests also need
+[GoogleTest](https://github.com/google/googletest), and the fuzzers need AFL++.
+
+From the directory that holds `suite/` and `libs/`, after a local install:
 
 ```bash
-./suite/install.sh
 export PKG_CONFIG_PATH="$PWD/.local/share/pkgconfig"
 make -C libs/compress test PREFIX="$PWD/.local"
 ```
 
-`make test` is the suite. `make help` lists the rest, including
-`make test-asan` and `make test-valgrind`.
-
-| Target | What it does |
+| Command | What it does |
 | --- | --- |
-| `make examples` | The programs under `examples/` |
-| `make bench` | Throughput micro-benchmarks |
-| `make test-tsan` | The concurrency tests under ThreadSanitizer |
-| `make fuzz-help` | AFL++ harnesses. Needs `afl++` installed |
-| `make check-oracle` | Differentials against pinned reference tools, in a container |
-| `make oracle-build` | Build that container |
-| `make docs` | The Doxygen manual, into `./docs` |
-
-## The API
-
-Everything is prefixed `gcomp_` / `GCOMP_`, under `<ghoti.io/compress/...>`.
-`<ghoti.io/compress/compress.h>` is the umbrella.
-
-- **`registry.h`** — methods by name.
-- **`stream.h`** — incremental encode and decode, flush, and finish. `gcomp_encode_buffer()` and `gcomp_decode_buffer()` are the one-shot forms.
-- **`options.h`** — a key/value option set: level, window, threads, and the per-method knobs.
-- **`limits.h`** — caps on memory and expansion. Defaults are set; override them for untrusted input.
-- **`gzip.h`**, **`zlib.h`**, **`deflate.h`**, **`lz4.h`**, **`lzw.h`**, **`rle.h`**, **`zstd.h`** — one method, for a caller who wants it by name rather than through the registry.
-- **`seekable.h`** — random access into a zstd seekable frame.
-- **`crc32.h`**, **`adler32.h`**, **`xxhash32.h`**, **`xxhash64.h`** — the checksums.
-- **`allocator.h`** — `gcomp_allocator_t`, which is cutil's `GCU_Allocator`.
-
-[Methods](#methods) is what is implemented.
-[Before you call it](#before-you-call-it) is what that changes about a call.
-
-## Dependencies
-
-Found through pkg-config, and the installed `.pc` file names it, so a
-program that links `ghoti.io-compress-0` links this too.
-
-- [ghoti.io-cutil](https://github.com/Ghoti-io/cutil) — the allocator, the thread pool and the sequencer that parallel compression is built on.
-- [ghoti.io-security](https://github.com/Ghoti-io/security) — SHA-256, for the check an xz stream can carry.
-
-## Documentation
-
-| Page | What it settles |
-| --- | --- |
-| [documentation/architecture.md](documentation/architecture.md) | How a stream, a method and the registry fit together |
-| [documentation/threading.md](documentation/threading.md) | Parallel block compression |
-| [documentation/testing/fuzzing.md](documentation/testing/fuzzing.md) | The AFL++ harnesses |
-| [documentation/testing/oracles.md](documentation/testing/oracles.md) | The reference tools and how to run them |
-
-`make docs` builds the manual.
-
-## Status
-
-All eight methods encode and decode, including through a bounded output
-buffer.
+| `make test` | Runs the tests |
+| `make test-asan` | Runs them with memory and undefined-behavior checks |
+| `make test-tsan` | Runs them with a data-race checker |
+| `make check-oracle` | Compares results with the original tools (needs containers; run `make oracle-build` first) |
+| `make bench` | Builds the speed tests |
+| `make fuzz-help` | Explains how to run the fuzzers |
+| `make help` | Lists everything else |
 
 ## License
 
