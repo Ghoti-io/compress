@@ -619,6 +619,10 @@ static gcomp_status_t deflate_emit_byte(
     return GCOMP_OK;
   }
 
+  // The byte waits in the state while the limits are asked, so that the
+  // compiler has no reason to save it on the stack across the calls, where it
+  // would outlive the decoder.
+  st->pending_literal_value = b;
   gcomp_status_t lim = deflate_check_output_limit(st, 1u);
   if (lim != GCOMP_OK) {
     return lim;
@@ -626,7 +630,7 @@ static gcomp_status_t deflate_emit_byte(
 
   uint8_t * dst = (uint8_t *)output->data;
   if (dst) {
-    dst[output->used] = b;
+    dst[output->used] = st->pending_literal_value;
   }
   output->used += 1u;
   st->total_output_bytes += 1u;

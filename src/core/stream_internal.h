@@ -248,6 +248,39 @@ GCOMP_INTERNAL_API gcomp_status_t gcomp_encoder_set_error(
 GCOMP_INTERNAL_API gcomp_status_t gcomp_decoder_set_error(
     gcomp_decoder_t * decoder, gcomp_status_t status, const char * fmt, ...);
 
+/**
+ * @brief Empty the registers a variadic function saves to its stack.
+ *
+ * On AArch64 a function taking `...` begins by writing q0 to q7 to its frame,
+ * whatever it was called with, and after a copy they still hold the bytes it
+ * moved last.  A decoder reports corrupt data just after copying some of it
+ * out, so both set_error functions would leave those bytes on the stack.
+ * x86-64 saves its vector registers only when a floating point argument is
+ * passed, and needs nothing.
+ */
+static inline void gcomp_clear_variadic_registers(void) {
+#if defined(__aarch64__) && defined(__GNUC__)
+  __asm__ volatile("movi v0.2d, #0\n\tmovi v1.2d, #0\n\t"
+                   "movi v2.2d, #0\n\tmovi v3.2d, #0\n\t"
+                   "movi v4.2d, #0\n\tmovi v5.2d, #0\n\t"
+                   "movi v6.2d, #0\n\tmovi v7.2d, #0"
+      :
+      :
+      : "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7");
+#endif
+}
+
+// Every call goes through these.  The functions themselves are still there
+// under their names, which is what their definitions spell out.
+#undef gcomp_encoder_set_error
+#define gcomp_encoder_set_error(...)                                           \
+  (gcomp_clear_variadic_registers(),                                           \
+      GHOTIIO_COMPRESS(gcomp_encoder_set_error)(__VA_ARGS__))
+#undef gcomp_decoder_set_error
+#define gcomp_decoder_set_error(...)                                           \
+  (gcomp_clear_variadic_registers(),                                           \
+      GHOTIIO_COMPRESS(gcomp_decoder_set_error)(__VA_ARGS__))
+
 #ifdef __cplusplus
 }
 #endif

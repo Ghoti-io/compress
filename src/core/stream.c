@@ -479,7 +479,7 @@ const char * gcomp_decoder_get_error_detail(const gcomp_decoder_t * decoder) {
   return decoder->error_detail;
 }
 
-gcomp_status_t gcomp_encoder_set_error(
+gcomp_status_t GHOTIIO_COMPRESS(gcomp_encoder_set_error)(
     gcomp_encoder_t * encoder, gcomp_status_t status, const char * fmt, ...) {
   if (!encoder) {
     return status;
@@ -500,7 +500,7 @@ gcomp_status_t gcomp_encoder_set_error(
   return status;
 }
 
-gcomp_status_t gcomp_decoder_set_error(
+gcomp_status_t GHOTIIO_COMPRESS(gcomp_decoder_set_error)(
     gcomp_decoder_t * decoder, gcomp_status_t status, const char * fmt, ...) {
   if (!decoder) {
     return status;
