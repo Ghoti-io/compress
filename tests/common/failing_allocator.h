@@ -6,7 +6,7 @@
  * ## Why this exists
  *
  * Every allocation in the library goes through the allocator it was handed
- * (CONVENTIONS.md section 5, "Allocation"), so a caller can watch every one
+ * (allocator.h), so a caller can watch every one
  * of them and make any chosen one fail.  That reaches code no ordinary test
  * can: the `GCOMP_ERR_MEMORY` return beside each allocation, and the growth
  * paths that only run when a buffer has to be enlarged.  A reallocation path
@@ -22,7 +22,7 @@
  * - fail with ::GCOMP_ERR_MEMORY.
  *
  * Anything else is a defect.  ::GCOMP_ERR_INTERNAL for an allocation failure
- * is wrong by CONVENTIONS.md section 5, which assigns "the allocator returned
+ * is wrong, because errors.h assigns "the allocator returned
  * NULL" its own code.  ::GCOMP_OK with truncated output is worse: silent data
  * loss.  And whichever of the two happens, every block must be freed by the
  * time the encoder, decoder, registry or options object is destroyed.
