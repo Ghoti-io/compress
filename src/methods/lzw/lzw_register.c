@@ -24,7 +24,8 @@
  * LZW method registration for the Ghoti.io Compress library.
  *
  * - Method descriptor with vtable hooks for encoder/decoder
- * - Option schema: lzw.format, lzw.lit_width, lzw.max_code_bits, limits.*
+ * - Option schema: lzw.format, lzw.early_change, lzw.lit_width,
+ *   lzw.max_code_bits, lzw.encoder_lookup, limits.*
  * - Public registration and auto-registration (GCOMP_AUTOREG_METHOD)
  *
  * SCHEMA / OPTIONS
@@ -38,6 +39,8 @@
  * LZW is profile-driven: `lzw.format` selects the on-the-wire variant:
  * - `"gif"`  : LSB-first bit packing and GIF code-width growth rule
  * - `"tiff"` : MSB-first bit packing and TIFF code-width growth rule
+ *
+ * `lzw.early_change` overrides the growth rule alone, which PDF needs.
  *
  * The library does not define a container or embed the format identifier in
  * the stream. Callers must supply matching options on encode and decode.
@@ -61,7 +64,7 @@
 #include <stdint.h>
 
 //
-// Option schema (LW1.1): lzw.format, lzw.lit_width, lzw.max_code_bits, limits.*
+// Option schema (LW1.1): lzw.*, limits.*
 //
 
 static const char LZW_DEFAULT_FORMAT[] = "gif";
@@ -97,6 +100,21 @@ static const gcomp_option_schema_t g_lzw_option_schemas[] = {
         0,                           // max_uint
         "LZW format: gif or tiff",   // help
         g_lzw_format_values, // allowed
+    },
+    {
+        "lzw.early_change", // key
+        GCOMP_OPT_BOOL,     // type
+        0,                  // has_default (optional; format default used)
+        {.b = 0},           // default_value
+        0,                  // has_min
+        0,                  // has_max
+        0,                  // min_int
+        0,                  // max_int
+        0,                  // min_uint
+        0,                  // max_uint
+        "Whether codes widen one entry early. Unset: yes for tiff, no for "
+        "gif. PDF's EarlyChange, with lzw.format=tiff",
+        NULL, // allowed
     },
     {
         "lzw.lit_width",  // key
@@ -194,6 +212,7 @@ static const gcomp_option_schema_t g_lzw_option_schemas[] = {
 
 static const char * const g_lzw_option_keys[] = {
     "lzw.format",
+    "lzw.early_change",
     "lzw.lit_width",
     "lzw.max_code_bits",
     "lzw.encoder_lookup",

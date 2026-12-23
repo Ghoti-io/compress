@@ -105,6 +105,8 @@ typedef struct {
   lzw_core_encoder_t core;
   lzw_bitwriter_t writer;
   lzw_profile_id_t profile_id;
+  /** 1 = codes widen one entry early (lzw.early_change) */
+  int early_change;
   uint32_t clear_code;
   uint32_t eoi_code;
   unsigned current_bits;
@@ -172,6 +174,8 @@ typedef struct {
   lzw_core_decoder_t core;
   lzw_bitreader_t reader;
   lzw_profile_id_t profile_id;
+  /** 1 = codes widen one entry early (lzw.early_change) */
+  int early_change;
   uint32_t clear_code;
   uint32_t eoi_code;
   unsigned current_bits;

@@ -72,7 +72,8 @@ import sys
 # clear = 256, end-of-information = 257, first sequence code 258, code width
 # starts at 9 and grows to 12.  GIF packs bits least-significant-first and
 # grows the width when the next free code reaches 2^width; TIFF packs
-# most-significant-first and grows one code early, at 2^width - 1.
+# most-significant-first and grows one code early, at 2^width - 1.  'msb' is
+# PDF's EarlyChange 0: TIFF's packing with GIF's growth.
 
 CLEAR, EOI, FIRST = 256, 257, 258
 
@@ -134,7 +135,7 @@ def grows(profile, next_code, width, encoding=False):
     return next_code == (base + 1 if encoding else base)
 
 def decode(data, profile):
-    br = BitReader(data, profile == 'tiff')
+    br = BitReader(data, profile != 'gif')
     out = bytearray()
     table = {}
     next_code = FIRST
@@ -168,7 +169,7 @@ def decode(data, profile):
     return bytes(out)
 
 def encode(src, profile, emit_clears=False):
-    bw = BitWriter(profile == 'tiff')
+    bw = BitWriter(profile != 'gif')
     table = {}
     next_code = FIRST
     width = 9
@@ -192,6 +193,9 @@ def encode(src, profile, emit_clears=False):
         w = c
     if w:
         bw.write(table[w] if len(w) > 1 else w[0], width)
+        # A reader adds an entry for this last code too, and may widen on it.
+        if grows(profile, next_code, width):
+            width += 1
     bw.write(EOI, width)
     return bw.finish()
 
@@ -217,10 +221,19 @@ rep.close()
 
 struct BatchCase {
   std::string op;
-  std::string arg; // "gif" or "tiff"
+  std::string arg; // "gif", "tiff" or "msb"
   std::string in_path;
   std::string out_path;
 };
+
+/// "msb" is TIFF's packing without the early change.
+void setFormat(gcomp_options_t * opts, const char * format) {
+  const bool msb = strcmp(format, "msb") == 0;
+  gcomp_options_set_string(opts, "lzw.format", msb ? "tiff" : format);
+  if (msb) {
+    gcomp_options_set_bool(opts, "lzw.early_change", 0);
+  }
+}
 
 class LzwSpecOracleTest : public ::testing::Test {
 protected:
@@ -294,7 +307,7 @@ protected:
     if (gcomp_options_create(&opts) != GCOMP_OK) {
       return {};
     }
-    gcomp_options_set_string(opts, "lzw.format", format);
+    setFormat(opts, format);
 
     std::vector<uint8_t> out(data.size() * 3 + 65536);
     size_t used = out.size();
@@ -315,7 +328,7 @@ protected:
       *ok_out = false;
       return {};
     }
-    gcomp_options_set_string(opts, "lzw.format", format);
+    setFormat(opts, format);
     gcomp_options_set_uint64(opts, "limits.max_output_bytes", 64u << 20);
     gcomp_options_set_uint64(opts, "limits.max_expansion_ratio", 1000000);
     gcomp_options_set_uint64(opts, "limits.max_memory_bytes", 256u << 20);
@@ -393,7 +406,7 @@ std::vector<size_t> sweepSizes() {
       2048, 4095, 4096, 4097, 20000, 120000};
 }
 
-const char * kFormats[] = {"gif", "tiff"};
+const char * kFormats[] = {"gif", "tiff", "msb"};
 
 TEST_F(LzwSpecOracleTest, OracleIsActuallyAvailable) {
   std::vector<uint8_t> probe = structured(600);

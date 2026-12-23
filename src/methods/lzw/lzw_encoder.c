@@ -112,6 +112,16 @@ gcomp_status_t lzw_encoder_init(gcomp_registry_t * registry,
         encoder, GCOMP_ERR_INVALID_ARG, "LZW format must be gif or tiff");
   }
 
+  int early_change = 0;
+  if (options &&
+      gcomp_options_get_bool(options, "lzw.early_change", &early_change) ==
+          GCOMP_OK) {
+    state->early_change = early_change ? 1 : 0;
+  }
+  else {
+    state->early_change = lzw_profile_early_change(state->profile_id);
+  }
+
   uint64_t u64 = 0;
   if (options &&
       gcomp_options_get_uint64(options, "lzw.lit_width", &u64) == GCOMP_OK &&
@@ -444,7 +454,7 @@ static gcomp_status_t lzw_encode_batch(
       // a stream is unreadable by other GIF/TIFF implementations even though
       // this library's own decoder, widening on the same schedule, agreed
       // with it.
-      if (lzw_profile_should_increment_bits(state->profile_id,
+      if (lzw_profile_should_increment_bits(state->early_change,
               state->core.next_code - 1u, state->current_bits)) {
         if (state->current_bits < (unsigned)state->max_code_bits) {
           state->current_bits++;
@@ -598,8 +608,8 @@ gcomp_status_t lzw_encoder_finish(
     // TIFF 6.0 section 13 makes this visible because of the early change: the
     // boundary is one entry lower than GIF's, so a TIFF stream hits it on
     // lengths a GIF stream does not.  The rule is the decoder's either way.
-    if (lzw_profile_should_increment_bits(
-            state->profile_id, state->core.next_code, state->current_bits)) {
+    if (lzw_profile_should_increment_bits(state->early_change,
+            state->core.next_code, state->current_bits)) {
       if (state->current_bits < (unsigned)state->max_code_bits) {
         state->current_bits++;
       }

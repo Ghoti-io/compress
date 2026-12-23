@@ -201,10 +201,12 @@ TEST_F(LzwRoundtripTest, ProfileBitOrder) {
 }
 
 TEST_F(LzwRoundtripTest, ProfileShouldIncrementBits) {
-  EXPECT_TRUE(lzw_profile_should_increment_bits(LZW_PROFILE_GIF, 512u, 9));
-  EXPECT_FALSE(lzw_profile_should_increment_bits(LZW_PROFILE_GIF, 511u, 9));
-  EXPECT_TRUE(lzw_profile_should_increment_bits(LZW_PROFILE_TIFF, 511u, 9));
-  EXPECT_FALSE(lzw_profile_should_increment_bits(LZW_PROFILE_TIFF, 512u, 9));
+  EXPECT_EQ(lzw_profile_early_change(LZW_PROFILE_GIF), 0);
+  EXPECT_EQ(lzw_profile_early_change(LZW_PROFILE_TIFF), 1);
+  EXPECT_TRUE(lzw_profile_should_increment_bits(0, 512u, 9));
+  EXPECT_FALSE(lzw_profile_should_increment_bits(0, 511u, 9));
+  EXPECT_TRUE(lzw_profile_should_increment_bits(1, 511u, 9));
+  EXPECT_FALSE(lzw_profile_should_increment_bits(1, 512u, 9));
 }
 
 TEST_F(LzwRoundtripTest, BitioLsBWriteRead) {

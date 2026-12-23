@@ -7,7 +7,9 @@ The library does not define a canonical container; stream interpretation is **pr
 - **GIF LZW** (`"gif"`): LSB-first bit packing (GIF 89a style)
 - **TIFF LZW** (`"tiff"`): MSB-first bit packing (TIFF 6.0 style)
 
-**References:** GIF 89a (LZW image data), TIFF 6.0 (LZW compression).
+PDF's LZWDecode filter is the TIFF profile with one parameter; see [PDF](#pdf).
+
+**References:** GIF 89a (LZW image data), TIFF 6.0 (LZW compression), ISO 32000-1 7.4.4 (PDF LZWDecode).
 
 ## Registration
 
@@ -39,7 +41,8 @@ See [Auto-Registration](../auto-registration.md) for details.
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `lzw.format` | string | `"gif"` | Profile: `"gif"` (LSB) or `"tiff"` (MSB). Declared in the schema, so any other value is refused when the encoder or decoder is created. |
-| `lzw.lit_width` | uint64 | (format default) | Literal width in bits. If unset: 8 for `"gif"`, 9 for `"tiff"` |
+| `lzw.early_change` | bool | (format default) | Whether codes widen one dictionary entry early. If unset: no for `"gif"`, yes for `"tiff"`. Set it for a PDF stream whose `EarlyChange` is 0. |
+| `lzw.lit_width` | uint64 | (format default) | Literal width in bits, 2 to 8. If unset: 8 for both formats |
 | `lzw.max_code_bits` | uint64 | 12 | Maximum code width in bits, 9 to 12 (12 → 4096 entries). Declared in the schema, so it is refused at create rather than from inside the method. |
 | `lzw.encoder_lookup` | string | `"hash"` | Encoder dictionary lookup: `"linear"` (O(n) scan) or `"hash"` (O(1), faster). Decoder is unchanged. Declared in the schema, so any other value is refused when the encoder or decoder is created. |
 
@@ -74,11 +77,11 @@ Both profiles share the same high-level LZW mechanics (dictionary growth, CLEAR 
 
 - **Base dictionary:** codes 0–255 represent single-byte literals.
 - **CLEAR code:** resets dictionary to literals-only and resets the current code width.
-- **EOI code:** marks end-of-information; the decoder requires EOI to complete successfully.
+- **EOI code:** marks end-of-information; the decoder requires EOI to complete successfully. A stream that stops without one still delivers every byte it encodes: `gcomp_decoder_update()` succeeds, and only `gcomp_decoder_finish()` reports `GCOMP_ERR_CORRUPT`. `gcomp_decode_buffer()` returns that status with the bytes and their count filled in. A caller whose format tolerates a missing EOI can keep them.
 - **Code widths:** variable-width codes from the initial width up to `lzw.max_code_bits` (default 12).
 - **KwKwK case:** the decoder implements the standard KwKwK edge case (code equals next unassigned code).
 
-The stream does **not** embed the format identifier; encoder and decoder must use the same `lzw.format`.
+The stream does **not** embed the format identifier; encoder and decoder must use the same `lzw.format` and `lzw.early_change`. A stream read with the wrong early change decodes correctly up to the first width step, about 254 codes in, and is garbage after it. That usually ends in `GCOMP_ERR_CORRUPT`, but nothing guarantees it, and a stream shorter than that reads the same either way.
 
 ### Streaming note
 
@@ -94,9 +97,23 @@ Code packing is bit-level. The encoder/decoder may retain partial-byte state bet
 ### TIFF (`lzw.format` = `"tiff"`)
 
 - **Bit order:** MSB-first (most-significant bit first within the byte stream).
-- **Default literal width:** 9.
+- **Default literal width:** 8.
 - **Initial code width:** 9 bits.
-- **Code-width increment rule:** increment when `next_code == 2^current_bits - 1` (TIFF rule).
+- **Code-width increment rule:** increment when `next_code == 2^current_bits - 1` (TIFF rule, the "early change").
+
+### PDF
+
+PDF's LZWDecode filter packs bits as TIFF does, and its `EarlyChange` parameter
+says which of the two increment rules applies. It is 1 when the file does not
+give it (ISO 32000-1, 7.4.4.3, Table 8). Pass it through:
+
+```c
+gcomp_options_set_string(opts, "lzw.format", "tiff");
+gcomp_options_set_bool(opts, "lzw.early_change", early_change); // 1 or 0
+```
+
+The filter's `Predictor` parameters are not part of LZW and are the caller's to
+undo.
 
 ## Error handling
 

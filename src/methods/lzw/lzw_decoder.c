@@ -106,6 +106,16 @@ gcomp_status_t lzw_decoder_init(gcomp_registry_t * registry,
         decoder, GCOMP_ERR_INVALID_ARG, "LZW format must be gif or tiff");
   }
 
+  int early_change = 0;
+  if (options &&
+      gcomp_options_get_bool(options, "lzw.early_change", &early_change) ==
+          GCOMP_OK) {
+    state->early_change = early_change ? 1 : 0;
+  }
+  else {
+    state->early_change = lzw_profile_early_change(state->profile_id);
+  }
+
   uint64_t u64 = 0;
   if (options &&
       gcomp_options_get_uint64(options, "lzw.lit_width", &u64) == GCOMP_OK &&
@@ -438,8 +448,8 @@ gcomp_status_t lzw_decoder_update(gcomp_decoder_t * decoder,
     // be representable fits in current_bits.  For a decoder that is
     // next_code itself: the very next code may be next_code (the KwKwK
     // case), so it must be readable at the current width.
-    if (lzw_profile_should_increment_bits(
-            state->profile_id, state->core.next_code, state->current_bits)) {
+    if (lzw_profile_should_increment_bits(state->early_change,
+            state->core.next_code, state->current_bits)) {
       if (state->current_bits < (unsigned)state->max_code_bits) {
         state->current_bits++;
       }

@@ -59,12 +59,20 @@ static uint8_t * read_stdin(size_t * size_out) {
   return buffer;
 }
 
+static void set_format(gcomp_options_t * opts, const char * format) {
+  const int msb = strcmp(format, "msb") == 0;
+  gcomp_options_set_string(opts, "lzw.format", msb ? "tiff" : format);
+  if (msb) {
+    gcomp_options_set_bool(opts, "lzw.early_change", 0);
+  }
+}
+
 static void make_decoder_opts(
     gcomp_options_t ** opts_out, const char * format) {
   gcomp_options_t * opts = NULL;
   gcomp_options_create(&opts);
   if (opts) {
-    gcomp_options_set_string(opts, "lzw.format", format);
+    set_format(opts, format);
     gcomp_options_set_uint64(
         opts, "limits.max_output_bytes", OUTPUT_BUFFER_SIZE);
     gcomp_options_set_uint64(opts, "limits.max_expansion_ratio", 1000);
@@ -155,11 +163,13 @@ int main(GCOMP_MAYBE_UNUSED(int argc), GCOMP_MAYBE_UNUSED(char ** argv)) {
     return 0;
   }
 
-  // Try both supported LZW profiles to maximize coverage.
+  // Every profile, and "msb": TIFF's packing without the early change.
   fuzz_decoder_streaming(input, input_size, output, "gif");
   fuzz_decoder_buffer(input, input_size, output, "gif");
   fuzz_decoder_streaming(input, input_size, output, "tiff");
   fuzz_decoder_buffer(input, input_size, output, "tiff");
+  fuzz_decoder_streaming(input, input_size, output, "msb");
+  fuzz_decoder_buffer(input, input_size, output, "msb");
 
   free(output);
   free(input);

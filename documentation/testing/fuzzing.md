@@ -209,12 +209,13 @@ make fuzz-rle-roundtrip
 
 ## LZW Fuzz Targets
 
-The LZW method has fuzz harnesses that test both profiles:
+The LZW method has fuzz harnesses that test:
 
 - GIF LZW (`lzw.format=gif`, LSB-first bit packing)
 - TIFF LZW (`lzw.format=tiff`, MSB-first bit packing)
+- TIFF LZW without the early change (`lzw.early_change=0`), as PDF can use it
 
-The decoder harness runs both profiles per input to maximize coverage.
+The decoder harness runs all three per input to maximize coverage.
 
 ```bash
 make fuzz-lzw-decoder

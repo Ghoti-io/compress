@@ -25,7 +25,9 @@
  *
  * Stream interpretation is profile-driven. Reference profiles: gif (GIF 89a,
  * LSB) and tiff (TIFF 6.0, MSB). Use option lzw.format to select; default
- * is "gif". Options lzw.lit_width and lzw.max_code_bits control code widths.
+ * is "gif". Option lzw.early_change overrides where the codes widen: PDF's
+ * LZWDecode filter is "tiff" with its EarlyChange parameter passed here.
+ * Options lzw.lit_width and lzw.max_code_bits control code widths.
  * Option lzw.encoder_lookup selects encoder dictionary lookup: "linear" (O(n)
  * scan) or "hash" (O(1), default). Shared limit options apply
  * (limits.max_output_bytes, limits.max_memory_bytes,

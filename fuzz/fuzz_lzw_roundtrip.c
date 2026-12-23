@@ -60,20 +60,29 @@ static uint8_t * read_stdin(size_t * size_out) {
   return buffer;
 }
 
+/// "msb" is TIFF's packing without the early change.
+static void set_format(gcomp_options_t * opts, const char * format) {
+  const int msb = strcmp(format, "msb") == 0;
+  gcomp_options_set_string(opts, "lzw.format", msb ? "tiff" : format);
+  if (msb) {
+    gcomp_options_set_bool(opts, "lzw.early_change", 0);
+  }
+}
+
 static void make_roundtrip_opts(gcomp_options_t ** enc_opts_out,
     gcomp_options_t ** dec_opts_out, const char * format,
     uint64_t max_code_bits) {
   gcomp_options_t * enc_opts = NULL;
   gcomp_options_create(&enc_opts);
   if (enc_opts) {
-    gcomp_options_set_string(enc_opts, "lzw.format", format);
+    set_format(enc_opts, format);
     gcomp_options_set_uint64(enc_opts, "lzw.max_code_bits", max_code_bits);
   }
 
   gcomp_options_t * dec_opts = NULL;
   gcomp_options_create(&dec_opts);
   if (dec_opts) {
-    gcomp_options_set_string(dec_opts, "lzw.format", format);
+    set_format(dec_opts, format);
     // The code width is not carried in the stream, so a decoder that is not
     // told it assumes 12 and reads a 9-, 10- or 11-bit stream as corrupt.
     // Leaving it off made this harness abort on the library's own output for
@@ -280,6 +289,10 @@ int main(GCOMP_MAYBE_UNUSED(int argc), GCOMP_MAYBE_UNUSED(char ** argv)) {
       input, input_size, compress_buf, decompress_buf, "gif", max_code_bits);
   test_roundtrip_streaming(
       input, input_size, compress_buf, decompress_buf, "tiff", max_code_bits);
+  test_roundtrip_buffer(
+      input, input_size, compress_buf, decompress_buf, "msb", max_code_bits);
+  test_roundtrip_streaming(
+      input, input_size, compress_buf, decompress_buf, "msb", max_code_bits);
 
   free(decompress_buf);
   free(compress_buf);

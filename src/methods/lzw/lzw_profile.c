@@ -30,7 +30,13 @@
  * determines:
  *
  * - Bit packing order (LSB for GIF, MSB for TIFF)
- * - When code width increases as the table grows (GIF vs TIFF rule)
+ * - When code width increases as the table grows (GIF vs TIFF rule), unless
+ *   `lzw.early_change` says
+ *
+ * The second is separate from the first because PDF needs both rules under one
+ * bit order: its LZWDecode filter is TIFF's stream with an EarlyChange
+ * parameter, 1 by default and 0 for codes that widen where GIF's do
+ * (ISO 32000-1, 7.4.4.3, Table 8).
  *
  * `lit_width` is the width of a literal code: GIF calls it the "LZW minimum
  * code size" and writes it in front of every image's data (89a 22); TIFF fixes
@@ -89,17 +95,18 @@ lzw_bitio_order_t lzw_profile_bit_order(lzw_profile_id_t profile) {
   return (profile == LZW_PROFILE_TIFF) ? LZW_BITIO_MSB : LZW_BITIO_LSB;
 }
 
+int lzw_profile_early_change(lzw_profile_id_t profile) {
+  return (profile == LZW_PROFILE_TIFF) ? 1 : 0;
+}
+
 int lzw_profile_should_increment_bits(
-    lzw_profile_id_t profile, uint32_t next_code, unsigned current_bits) {
+    int early_change, uint32_t next_code, unsigned current_bits) {
   if (current_bits >= 12) {
     return 0;
   }
   uint32_t threshold = 1u << current_bits;
-  if (profile == LZW_PROFILE_GIF) {
-    return (next_code == threshold) ? 1 : 0;
+  if (early_change) {
+    threshold--;
   }
-  if (profile == LZW_PROFILE_TIFF) {
-    return (next_code == threshold - 1u) ? 1 : 0;
-  }
-  return 0;
+  return (next_code == threshold) ? 1 : 0;
 }
