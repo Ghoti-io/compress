@@ -142,6 +142,7 @@ typedef struct {
    * update().
    */
   int finish_staged;
+  int finishing; /* finish() has been called */
   /** Non-zero while a flush tail is staged but not yet fully delivered. */
   int flush_staged;
   /** 1 after we've emitted CLEAR at start */

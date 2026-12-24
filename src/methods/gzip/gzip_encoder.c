@@ -416,6 +416,7 @@ gcomp_status_t gzip_encoder_init(gcomp_registry_t * registry,
   state->crc32 = GCOMP_CRC32_INIT;
   state->isize = 0;
   state->stage = GZIP_ENC_STAGE_HEADER;
+  state->finishing = 0;
   state->header_pos = 0;
   state->trailer_pos = 0;
 
@@ -458,6 +459,11 @@ gcomp_status_t gzip_encoder_update(gcomp_encoder_t * encoder,
 
   gzip_encoder_state_t * state = (gzip_encoder_state_t *)encoder->method_state;
   gcomp_status_t status;
+
+  if (state->finishing && state->stage != GZIP_ENC_STAGE_DONE) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
+        "gzip encoder update after finish");
+  }
 
   // HEADER stage: write header bytes
   uint8_t * output_data = (uint8_t *)output->data;
@@ -524,8 +530,7 @@ gcomp_status_t gzip_encoder_flush(gcomp_encoder_t * encoder,
 
   gzip_encoder_state_t * state = (gzip_encoder_state_t *)encoder->method_state;
 
-  if (state->stage == GZIP_ENC_STAGE_TRAILER ||
-      state->stage == GZIP_ENC_STAGE_DONE) {
+  if (state->finishing) {
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "gzip encoder cannot flush after finish");
   }
@@ -580,6 +585,8 @@ gcomp_status_t gzip_encoder_finish(
   gzip_encoder_state_t * state = (gzip_encoder_state_t *)encoder->method_state;
   gcomp_status_t status;
   uint8_t * output_data = (uint8_t *)output->data;
+
+  state->finishing = 1;
 
   // If still in HEADER stage with remaining header bytes
   if (state->stage == GZIP_ENC_STAGE_HEADER) {
@@ -689,6 +696,7 @@ gcomp_status_t gzip_encoder_reset(gcomp_encoder_t * encoder) {
   state->crc32 = GCOMP_CRC32_INIT;
   state->isize = 0;
   state->stage = GZIP_ENC_STAGE_HEADER;
+  state->finishing = 0;
   state->header_pos = 0;
   state->trailer_pos = 0;
 

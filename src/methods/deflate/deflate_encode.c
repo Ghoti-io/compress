@@ -596,6 +596,7 @@ typedef struct gcomp_deflate_encoder_state_s {
   //
   gcomp_deflate_encoder_stage_t stage;
   int final_block_written;
+  int finishing; /* finish() has been called: no more input or flushes */
 
   //
   // Sliding window buffer for LZ77
@@ -2574,6 +2575,7 @@ gcomp_status_t gcomp_deflate_encoder_init(gcomp_registry_t * registry,
   st->window_mask = st->window_size - 1u;
   st->stage = DEFLATE_ENC_STAGE_INIT;
   st->final_block_written = 0;
+  st->finishing = 0;
 
   // Allocate sliding window
   st->window = (uint8_t *)gcomp_malloc(alloc, st->window_size);
@@ -2810,6 +2812,7 @@ gcomp_status_t gcomp_deflate_encoder_reset(gcomp_encoder_t * encoder) {
   // Reset state machine
   st->stage = DEFLATE_ENC_STAGE_ACCEPTING;
   st->final_block_written = 0;
+  st->finishing = 0;
 
   // Reset sliding window state (keep buffer allocated)
   st->window_pos = 0;
@@ -3838,6 +3841,10 @@ gcomp_status_t gcomp_deflate_encoder_update(gcomp_encoder_t * encoder,
   if (st->stage == DEFLATE_ENC_STAGE_DONE) {
     return GCOMP_OK;
   }
+  if (st->finishing) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
+        "deflate encoder update after finish");
+  }
 
   const gcomp_allocator_t * alloc =
       gcomp_registry_get_allocator(encoder->registry);
@@ -4188,7 +4195,7 @@ gcomp_status_t gcomp_deflate_encoder_flush(
     return gcomp_encoder_set_error(
         encoder, GCOMP_ERR_INTERNAL, "deflate encoder state is NULL");
   }
-  if (st->final_block_written) {
+  if (st->finishing) {
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "deflate encoder cannot flush after finish");
   }
@@ -4266,6 +4273,7 @@ gcomp_status_t gcomp_deflate_encoder_finish(
         encoder, GCOMP_ERR_INTERNAL, "deflate encoder state is NULL");
   }
 
+  st->finishing = 1;
   if (st->final_block_written) {
     return GCOMP_OK;
   }

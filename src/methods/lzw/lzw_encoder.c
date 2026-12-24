@@ -486,6 +486,10 @@ gcomp_status_t lzw_encoder_update(gcomp_encoder_t * encoder,
   }
 
   lzw_encoder_state_t * state = (lzw_encoder_state_t *)encoder->method_state;
+  if (state->finishing) {
+    return gcomp_encoder_set_error(
+        encoder, GCOMP_ERR_INVALID_ARG, "LZW encoder update after finish");
+  }
 
   if (!state->stage_buf) {
     state->stage_buf = gcomp_malloc(state->allocator, LZW_STAGE_SIZE);
@@ -560,6 +564,8 @@ gcomp_status_t lzw_encoder_finish(
   }
 
   lzw_encoder_state_t * state = (lzw_encoder_state_t *)encoder->method_state;
+
+  state->finishing = 1;
 
   // Anything update() staged but could not deliver must go out first, ahead of
   // the final code and EOI. Report GCOMP_ERR_LIMIT until it has all been
@@ -747,7 +753,7 @@ gcomp_status_t lzw_encoder_flush(
   }
 
   lzw_encoder_state_t * state = (lzw_encoder_state_t *)encoder->method_state;
-  if (state->finish_staged) {
+  if (state->finishing) {
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "LZW encoder cannot flush after finish");
   }
@@ -808,6 +814,7 @@ gcomp_status_t lzw_encoder_reset(gcomp_encoder_t * encoder) {
   state->stage_used = 0;
   state->stage_copied = 0;
   state->finish_staged = 0;
+  state->finishing = 0;
   state->flush_staged = 0;
   state->writer.bit_buffer = 0;
   state->writer.bit_count = 0;

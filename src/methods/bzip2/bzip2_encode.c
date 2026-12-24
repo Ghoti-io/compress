@@ -556,6 +556,7 @@ typedef struct bz_enc_s {
   int closing;   /* the last block of the stream has been handed on */
   unsigned streams; /* streams ended so far: a flush may have ended some */
   int finished;
+  int finishing; /* finish() has been called: no more input or flushes */
 
   /* the jobs: all of them, those free to fill, and those out being coded */
   gcomp_parallel_block_ctx_t * pb; /* NULL: coded on this thread */
@@ -922,7 +923,7 @@ gcomp_status_t bzip2_encoder_update(gcomp_encoder_t * encoder,
   if (!e) {
     return GCOMP_ERR_INVALID_ARG;
   }
-  if (e->finished) {
+  if (e->finishing) {
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "bzip2: encoder update after finish");
   }
@@ -1030,6 +1031,7 @@ gcomp_status_t bzip2_encoder_finish(
   if (!e) {
     return GCOMP_ERR_INVALID_ARG;
   }
+  e->finishing = 1;
   for (;;) {
     gcomp_status_t s;
     drain(e, output);
@@ -1062,7 +1064,7 @@ gcomp_status_t bzip2_encoder_flush(
   if (!e) {
     return GCOMP_ERR_INVALID_ARG;
   }
-  if (e->finished) {
+  if (e->finishing) {
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "bzip2: encoder cannot flush after finish");
   }
@@ -1107,6 +1109,7 @@ gcomp_status_t bzip2_encoder_reset(gcomp_encoder_t * encoder) {
   e->in_stream = 0;
   e->streams = 0;
   e->finished = 0;
+  e->finishing = 0;
   e->w.len = 0;
   e->w.acc = 0;
   e->w.nacc = 0;

@@ -174,6 +174,7 @@ typedef struct {
 
   // Stage tracking
   gzip_encoder_stage_t stage;
+  int finishing; ///< finish() has been called
 
   // Header buffer and position
   uint8_t header_buf[GZIP_MAX_HEADER_BUFFER];

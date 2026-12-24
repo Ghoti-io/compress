@@ -846,3 +846,77 @@ int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+// An update() between two finish() calls used to be taken in and written after
+// the end of the stream, or into the middle of its end.
+TEST_F(StateMachineTest, Encoder_UpdateWhileFinishingIsRefused) {
+  std::vector<uint8_t> data(700000);
+  uint32_t x = 12345;
+  for (auto & b : data) {
+    x = x * 1103515245u + 12345u;
+    b = (uint8_t)('a' + ((x >> 16) & 7));
+  }
+  const struct {
+    const char * method;
+    size_t size;
+    uint64_t threads;
+  } cases[] = {{"deflate", 100, 0}, {"gzip", 100, 0}, {"zlib", 100, 0},
+      {"lzw", 100, 0}, {"bzip2", 600000, 3}};
+  for (const auto & c : cases) {
+    SCOPED_TRACE(c.method);
+    gcomp_options_t * options = nullptr;
+    ASSERT_EQ(gcomp_options_create(&options), GCOMP_OK);
+    if (c.threads != 0) {
+      ASSERT_EQ(gcomp_options_set_uint64(options, "threads.count", c.threads),
+          GCOMP_OK);
+      ASSERT_EQ(
+          gcomp_options_set_int64(options, "bzip2.level", 1), GCOMP_OK);
+    }
+    gcomp_encoder_t * encoder = nullptr;
+    ASSERT_EQ(gcomp_encoder_create(registry, c.method, options, &encoder),
+        GCOMP_OK);
+    std::vector<uint8_t> z(1 << 21);
+    // The second pass shows that reset() lets input in again.
+    for (int pass = 0; pass < 2; ++pass) {
+      gcomp_buffer_t in = {data.data(), c.size, 0};
+      gcomp_buffer_t out = {z.data(), z.size(), 0};
+      ASSERT_EQ(gcomp_encoder_update(encoder, &in, &out), GCOMP_OK);
+      ASSERT_EQ(in.used, c.size);
+      size_t used = out.used;
+      gcomp_status_t s = GCOMP_ERR_LIMIT;
+      // Two calls of one byte each, so that the end itself has been begun.
+      for (int i = 0; i < 2; ++i) {
+        gcomp_buffer_t one = {z.data() + used, 1, 0};
+        s = gcomp_encoder_finish(encoder, &one);
+        used += one.used;
+        ASSERT_EQ(s, GCOMP_ERR_LIMIT);
+      }
+
+      gcomp_buffer_t more = {data.data() + c.size, 1000, 0};
+      gcomp_buffer_t rest = {z.data() + used, z.size() - used, 0};
+      EXPECT_EQ(gcomp_encoder_update(encoder, &more, &rest),
+          GCOMP_ERR_INVALID_ARG);
+      EXPECT_EQ(more.used, 0u);
+      EXPECT_EQ(gcomp_encoder_flush(encoder, &rest, GCOMP_FLUSH_SYNC),
+          GCOMP_ERR_INVALID_ARG);
+
+      do {
+        gcomp_buffer_t tail = {z.data() + used, z.size() - used, 0};
+        s = gcomp_encoder_finish(encoder, &tail);
+        used += tail.used;
+      } while (s == GCOMP_ERR_LIMIT);
+      ASSERT_EQ(s, GCOMP_OK);
+
+      std::vector<uint8_t> back(c.size + 4096);
+      size_t n = 0;
+      ASSERT_EQ(gcomp_decode_buffer(registry, c.method, nullptr, z.data(),
+                    used, back.data(), back.size(), &n),
+          GCOMP_OK);
+      ASSERT_EQ(n, c.size);
+      EXPECT_EQ(memcmp(back.data(), data.data(), n), 0);
+      ASSERT_EQ(gcomp_encoder_reset(encoder), GCOMP_OK);
+    }
+    gcomp_encoder_destroy(encoder);
+    gcomp_options_destroy(options);
+  }
+}

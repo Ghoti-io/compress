@@ -190,6 +190,7 @@ gcomp_status_t zlib_encoder_init(gcomp_registry_t * registry,
 
   state->adler = GCOMP_ADLER32_INIT;
   state->stage = ZLIB_ENC_STAGE_HEADER;
+  state->finishing = 0;
   encoder->method_state = state;
   return GCOMP_OK;
 }
@@ -233,6 +234,11 @@ gcomp_status_t zlib_encoder_update(gcomp_encoder_t * encoder,
 
   zlib_encoder_state_t * state = encoder->method_state;
 
+  if (state->finishing && state->stage != ZLIB_ENC_STAGE_DONE) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
+        "zlib encoder update after finish");
+  }
+
   if (state->stage == ZLIB_ENC_STAGE_HEADER) {
     if (!zlib_emit_header(state, output)) {
       return GCOMP_OK; // Need more output space.
@@ -273,8 +279,7 @@ gcomp_status_t zlib_encoder_flush(
 
   zlib_encoder_state_t * state = encoder->method_state;
 
-  if (state->stage == ZLIB_ENC_STAGE_TRAILER ||
-      state->stage == ZLIB_ENC_STAGE_DONE) {
+  if (state->finishing) {
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "zlib encoder cannot flush after finish");
   }
@@ -312,6 +317,8 @@ gcomp_status_t zlib_encoder_finish(
   }
 
   zlib_encoder_state_t * state = encoder->method_state;
+
+  state->finishing = 1;
 
   if (state->stage == ZLIB_ENC_STAGE_HEADER) {
     if (!zlib_emit_header(state, output)) {
@@ -365,6 +372,7 @@ gcomp_status_t zlib_encoder_reset(gcomp_encoder_t * encoder) {
 
   state->adler = GCOMP_ADLER32_INIT;
   state->stage = ZLIB_ENC_STAGE_HEADER;
+  state->finishing = 0;
   state->header_pos = 0;
   state->trailer_pos = 0;
   return GCOMP_OK;

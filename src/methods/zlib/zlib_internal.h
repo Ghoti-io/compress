@@ -166,6 +166,7 @@ typedef struct {
   uint32_t adler; ///< Running Adler-32 of the uncompressed input.
 
   zlib_encoder_stage_t stage;
+  int finishing; ///< finish() has been called
 
   /// Two bytes, or six when FDICT carries a DICTID after them.
   uint8_t header_buf[ZLIB_HEADER_SIZE + ZLIB_DICTID_SIZE];
