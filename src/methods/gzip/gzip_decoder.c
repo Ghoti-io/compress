@@ -301,6 +301,12 @@ static gcomp_status_t gzip_header_field_push(gcomp_decoder_t * decoder,
     if ((uint64_t)want > limit) {
       want = (size_t)limit;
     }
+    if (state->max_memory_bytes != 0 &&
+        (uint64_t)state->mem_tracker.current_bytes + want >
+            state->max_memory_bytes) {
+      return gcomp_decoder_set_error(decoder, GCOMP_ERR_LIMIT,
+          "gzip %s does not fit in limits.max_memory_bytes", field_name);
+    }
     uint8_t * grown = (uint8_t *)gcomp_malloc(state->allocator, want);
     if (!grown) {
       return gcomp_decoder_set_error(decoder, GCOMP_ERR_MEMORY,
@@ -421,6 +427,12 @@ static gcomp_status_t parse_header_byte(
       }
 
       if (extra_len > 0) {
+        if (state->max_memory_bytes != 0 &&
+            (uint64_t)state->mem_tracker.current_bytes + extra_len >
+                state->max_memory_bytes) {
+          return gcomp_decoder_set_error(decoder, GCOMP_ERR_LIMIT,
+              "gzip FEXTRA does not fit in limits.max_memory_bytes");
+        }
         state->header_info.extra =
             (uint8_t *)gcomp_malloc(state->allocator, extra_len);
         if (!state->header_info.extra) {
@@ -607,6 +619,33 @@ static gcomp_status_t parse_header_byte(
  * @param output Output buffer (produced bytes tracked via output->used)
  * @return GCOMP_OK on progress, error code on failure
  */
+/**
+ * @brief Whether the unread input starts another member.
+ *
+ * A lone first magic byte at the end of a chunk counts: the second is judged
+ * by the header parser when it arrives.
+ */
+static int gzip_member_follows(const gcomp_buffer_t * input) {
+  const uint8_t * in = (const uint8_t *)input->data;
+  return in[input->used] == GZIP_ID1 &&
+      (input->size - input->used < 2 || in[input->used + 1] == GZIP_ID2);
+}
+
+/// Put the decoder back at the start of a header, for a following member.
+static gcomp_status_t gzip_start_next_member(gzip_decoder_state_t * state) {
+  reset_header_parser(state);
+  state->stage = GZIP_DEC_STAGE_HEADER;
+  state->crc32 = GCOMP_CRC32_INIT;
+  state->isize = 0;
+  state->trailer_pos = 0;
+
+  const gcomp_status_t status = gcomp_decoder_reset(state->inner_decoder);
+  if (status != GCOMP_OK) {
+    state->stage = GZIP_DEC_STAGE_ERROR;
+  }
+  return status;
+}
+
 gcomp_status_t gzip_decoder_update(gcomp_decoder_t * decoder,
     gcomp_buffer_t * input, gcomp_buffer_t * output) {
   if (!decoder || !decoder->method_state || !input || !output) {
@@ -621,6 +660,20 @@ gcomp_status_t gzip_decoder_update(gcomp_decoder_t * decoder,
   gzip_decoder_state_t * state = (gzip_decoder_state_t *)decoder->method_state;
   gcomp_status_t status;
   const uint8_t * input_data = (const uint8_t *)input->data;
+
+  if (state->stage == GZIP_DEC_STAGE_ERROR) {
+    return GCOMP_ERR_INTERNAL;
+  }
+
+  // A member can end exactly where a chunk does, so the next one is looked
+  // for here as well as after a trailer.
+  if (state->stage == GZIP_DEC_STAGE_DONE && state->concat_enabled &&
+      input->used < input->size && gzip_member_follows(input)) {
+    status = gzip_start_next_member(state);
+    if (status != GCOMP_OK) {
+      return status;
+    }
+  }
 
   // Outer loop for concatenated member handling. This loop continues as long
   // as we have input, output space, and haven't finished or hit an error.
@@ -783,20 +836,9 @@ gcomp_status_t gzip_decoder_update(gcomp_decoder_t * decoder,
         // Check for concatenated members
         if (state->concat_enabled && input->used < input->size) {
           // More data available, check if it's another gzip member
-          if (input->size - input->used >= 2 &&
-              input_data[input->used] == GZIP_ID1 &&
-              input_data[input->used + 1] == GZIP_ID2) {
-            // Reset for next member
-            reset_header_parser(state);
-            state->stage = GZIP_DEC_STAGE_HEADER;
-            state->crc32 = GCOMP_CRC32_INIT;
-            state->isize = 0;
-            state->trailer_pos = 0;
-
-            // Reset inner deflate decoder
-            status = gcomp_decoder_reset(state->inner_decoder);
+          if (gzip_member_follows(input)) {
+            status = gzip_start_next_member(state);
             if (status != GCOMP_OK) {
-              state->stage = GZIP_DEC_STAGE_ERROR;
               return status;
             }
             continue;

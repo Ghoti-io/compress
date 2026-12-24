@@ -553,6 +553,27 @@ TEST_F(GzipLimitsTest, LimitErrorHasDetailedMessage) {
   gcomp_options_destroy(opts);
 }
 
+// A long name is memory the header chooses, so the memory limit covers it.
+TEST(GzipMemoryLimit, AHeaderFieldCountsAgainstIt) {
+  std::vector<uint8_t> in = {0x1F, 0x8B, 8, 0x08, 0, 0, 0, 0, 0, 255};
+  in.insert(in.end(), 600000, 'n');
+  gcomp_options_t * o = nullptr;
+  ASSERT_EQ(gcomp_options_create(&o), GCOMP_OK);
+  ASSERT_EQ(gcomp_options_set_uint64(o, "limits.max_memory_bytes", 256u << 10),
+      GCOMP_OK);
+  gcomp_decoder_t * d = nullptr;
+  ASSERT_EQ(gcomp_decoder_create(gcomp_registry_default(), "gzip", o, &d),
+      GCOMP_OK);
+  uint8_t plain[32];
+  gcomp_buffer_t out = {plain, sizeof(plain), 0};
+  gcomp_buffer_t ib = {in.data(), in.size(), 0};
+  EXPECT_EQ(gcomp_decoder_update(d, &ib, &out), GCOMP_ERR_LIMIT);
+  // And the decoder stays failed.
+  EXPECT_NE(gcomp_decoder_update(d, &ib, &out), GCOMP_OK);
+  gcomp_decoder_destroy(d);
+  gcomp_options_destroy(o);
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

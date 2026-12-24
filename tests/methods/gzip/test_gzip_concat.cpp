@@ -15,8 +15,10 @@
  * Copyright 2026 by Corey Pennycuff
  */
 
+#include <string>
 #include "test_helpers.h"
 #include <cstring>
+#include <ghoti.io/compress/compress.h>
 #include <ghoti.io/compress/deflate.h>
 #include <ghoti.io/compress/errors.h>
 #include <ghoti.io/compress/gzip.h>
@@ -598,6 +600,40 @@ TEST_F(GzipConcatTest, StreamingSmallChunks) {
   std::string expected = std::string(data1) + std::string(data2);
   ASSERT_EQ(output_pos, expected.size());
   EXPECT_EQ(memcmp(output.data(), expected.data(), expected.size()), 0);
+}
+
+// Members arriving in separate chunks, split at and around the boundary.
+TEST(GzipConcatChunks, AMemberThatEndsWithItsChunkIsNotTheLast) {
+  std::vector<uint8_t> member(64);
+  size_t n = 0;
+  ASSERT_EQ(gcomp_encode_buffer(nullptr, "gzip", nullptr, "hello", 5,
+                member.data(), member.size(), &n),
+      GCOMP_OK);
+  member.resize(n);
+  std::vector<uint8_t> two = member;
+  two.insert(two.end(), member.begin(), member.end());
+
+  gcomp_options_t * o = nullptr;
+  ASSERT_EQ(gcomp_options_create(&o), GCOMP_OK);
+  ASSERT_EQ(gcomp_options_set_bool(o, "gzip.concat", 1), GCOMP_OK);
+  for (size_t cut : {n - 1, n, n + 1, n + 2}) {
+    gcomp_decoder_t * d = nullptr;
+    ASSERT_EQ(
+        gcomp_decoder_create(gcomp_registry_default(), "gzip", o, &d),
+        GCOMP_OK);
+    uint8_t plain[32];
+    gcomp_buffer_t out = {plain, sizeof(plain), 0};
+    gcomp_buffer_t in = {two.data(), cut, 0};
+    ASSERT_EQ(gcomp_decoder_update(d, &in, &out), GCOMP_OK);
+    ASSERT_EQ(in.used, cut) << "cut " << cut;
+    in = {two.data() + cut, two.size() - cut, 0};
+    ASSERT_EQ(gcomp_decoder_update(d, &in, &out), GCOMP_OK);
+    EXPECT_EQ(gcomp_decoder_finish(d, &out), GCOMP_OK) << "cut " << cut;
+    EXPECT_EQ(std::string((const char *)plain, out.used), "hellohello")
+        << "cut " << cut;
+    gcomp_decoder_destroy(d);
+  }
+  gcomp_options_destroy(o);
 }
 
 int main(int argc, char ** argv) {
