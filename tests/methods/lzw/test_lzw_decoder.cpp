@@ -408,6 +408,37 @@ TEST(LzwStreamingDecode, StillCatchesATrulyTruncatedStream) {
   gcomp_decoder_destroy(dec);
 }
 
+// TIFF codes cross byte boundaries; a caller may hand over one byte at a time.
+TEST(LzwDecoderChunks, TiffDecodesOneByteAtATime) {
+  std::vector<uint8_t> plain(5000);
+  for (size_t i = 0; i < plain.size(); i++) {
+    plain[i] = (uint8_t)((i * 7 + i / 13) & 0xFF);
+  }
+  gcomp_options_t * o = nullptr;
+  ASSERT_EQ(gcomp_options_create(&o), GCOMP_OK);
+  ASSERT_EQ(gcomp_options_set_string(o, "lzw.format", "tiff"), GCOMP_OK);
+  std::vector<uint8_t> packed(20000);
+  size_t n = 0;
+  ASSERT_EQ(gcomp_encode_buffer(nullptr, "lzw", o, plain.data(), plain.size(),
+                packed.data(), packed.size(), &n),
+      GCOMP_OK);
+  gcomp_decoder_t * d = nullptr;
+  ASSERT_EQ(gcomp_decoder_create(gcomp_registry_default(), "lzw", o, &d),
+      GCOMP_OK);
+  std::vector<uint8_t> back(plain.size() + 64);
+  gcomp_buffer_t out = {back.data(), back.size(), 0};
+  for (size_t i = 0; i < n; i++) {
+    gcomp_buffer_t in = {packed.data() + i, 1, 0};
+    ASSERT_EQ(gcomp_decoder_update(d, &in, &out), GCOMP_OK) << "byte " << i;
+    ASSERT_EQ(in.used, 1u) << "byte " << i << " was not taken";
+  }
+  EXPECT_EQ(gcomp_decoder_finish(d, &out), GCOMP_OK);
+  back.resize(out.used);
+  EXPECT_TRUE(back == plain);
+  gcomp_decoder_destroy(d);
+  gcomp_options_destroy(o);
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

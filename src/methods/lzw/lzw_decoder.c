@@ -290,7 +290,7 @@ static gcomp_status_t flush_pending(lzw_decoder_state_t * state,
   uint64_t new_total = state->total_output_bytes + (uint64_t)to_copy;
   if (state->max_output_bytes != 0) {
     gcomp_status_t lim =
-        gcomp_limits_check_output((size_t)new_total, state->max_output_bytes);
+        gcomp_limits_check_output(new_total, state->max_output_bytes);
     if (lim != GCOMP_OK) {
       return gcomp_decoder_set_error(
           decoder, GCOMP_ERR_LIMIT, "LZW decoder max output bytes exceeded");
@@ -422,7 +422,7 @@ gcomp_status_t lzw_decoder_update(gcomp_decoder_t * decoder,
     if (state->max_output_bytes != 0) {
       uint64_t new_total = state->total_output_bytes + (uint64_t)dec_len;
       gcomp_status_t lim =
-          gcomp_limits_check_output((size_t)new_total, state->max_output_bytes);
+          gcomp_limits_check_output(new_total, state->max_output_bytes);
       if (lim != GCOMP_OK) {
         input->used += state->reader.byte_pos;
         state->total_input_bytes += (uint64_t)state->reader.byte_pos;

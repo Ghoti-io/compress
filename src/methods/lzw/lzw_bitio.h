@@ -79,7 +79,7 @@ GCOMP_INTERNAL_API void lzw_bitreader_init(lzw_bitreader_t * reader, const uint8
 /**
  * @brief Read exactly num_bits (9--12) into *out (low bits).
  *
- * @return GCOMP_OK, GCOMP_ERR_INVALID_ARG, or GCOMP_ERR_CORRUPT if not enough
+ * @return GCOMP_OK, GCOMP_ERR_INVALID_ARG, or GCOMP_ERR_LIMIT if not enough
  * input.
  */
 GCOMP_INTERNAL_API gcomp_status_t lzw_bitreader_read_bits(
@@ -88,8 +88,8 @@ GCOMP_INTERNAL_API gcomp_status_t lzw_bitreader_read_bits(
 /**
  * @brief Take the rest of a byte the last code ended inside.
  *
- * The LSB reader takes whole bytes as it goes, so there it only drops the
- * bits it holds.  The MSB reader leaves such a byte at byte_pos.
+ * Both readers take whole bytes as they go, so this only drops the bits they
+ * hold.
  */
 void lzw_bitreader_skip_padding(lzw_bitreader_t * reader);
 

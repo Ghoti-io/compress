@@ -93,34 +93,25 @@ static gcomp_status_t read_lsb(
   return GCOMP_OK;
 }
 
-// MSB: first bit of stream is MSB of first byte; bit_count is bit offset in
-// current byte (0..7)
+// MSB: first bit of stream is MSB of first byte; bit_buffer holds the unread
+// bits, right-aligned, and bit_count says how many
 static gcomp_status_t read_msb(
     lzw_bitreader_t * reader, unsigned num_bits, uint32_t * out) {
-  uint32_t value = 0;
-  size_t byte_pos = reader->byte_pos;
-  unsigned bit_offset = reader->bit_count;
-
-  for (unsigned i = 0; i < num_bits; i++) {
-    if (byte_pos >= reader->size) {
-      // Out of input part-way through a code.  Nothing is committed -- the
-      // reader's byte_pos and bit_count are left where they were -- so the
-      // bytes this code started in are not consumed and are read again, from
-      // the same bit offset, when the caller brings more.  See
-      // lzw_bitreader_read_bits().
+  while (reader->bit_count < num_bits) {
+    if (reader->byte_pos >= reader->size) {
+      // Out of input part-way through a code.  The bytes read are kept in
+      // bit_buffer and count as taken, as in read_lsb(): leaving them would
+      // stall a caller that hands over less than a code at a time.
       return GCOMP_ERR_LIMIT;
     }
-    unsigned bit = (reader->data[byte_pos] >> (7u - bit_offset)) & 1u;
-    value = (value << 1) | bit;
-    bit_offset++;
-    if (bit_offset == 8u) {
-      bit_offset = 0;
-      byte_pos++;
-    }
+    reader->bit_buffer =
+        (reader->bit_buffer << 8) | reader->data[reader->byte_pos];
+    reader->bit_count += 8;
+    reader->byte_pos++;
   }
-  reader->byte_pos = byte_pos;
-  reader->bit_count = bit_offset;
-  *out = value;
+  reader->bit_count -= num_bits;
+  *out = (reader->bit_buffer >> reader->bit_count) & ((1u << num_bits) - 1u);
+  reader->bit_buffer &= (1u << reader->bit_count) - 1u;
   return GCOMP_OK;
 }
 
@@ -165,9 +156,6 @@ void lzw_bitreader_skip_padding(lzw_bitreader_t * reader) {
   if (!reader) {
     return;
   }
-  if (reader->order == LZW_BITIO_MSB && reader->bit_count != 0) {
-    reader->byte_pos++;
-  }
   reader->bit_buffer = 0;
   reader->bit_count = 0;
 }
@@ -176,10 +164,7 @@ int lzw_bitreader_is_eof(const lzw_bitreader_t * reader) {
   if (!reader) {
     return 1;
   }
-  if (reader->order == LZW_BITIO_LSB) {
-    return (reader->byte_pos >= reader->size && reader->bit_count == 0) ? 1 : 0;
-  }
-  return (reader->byte_pos >= reader->size) ? 1 : 0;
+  return (reader->byte_pos >= reader->size && reader->bit_count == 0) ? 1 : 0;
 }
 
 void lzw_bitreader_set_buffer(
