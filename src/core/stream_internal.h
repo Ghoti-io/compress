@@ -170,6 +170,7 @@ typedef size_t (*gcomp_decoder_unconsumed_fn_t)(
  * - Both are initialized to zero/empty on creation
  */
 struct gcomp_encoder_s {
+  int flush_pending; ///< A flush ran out of output and has not completed.
   const gcomp_method_t * method;       ///< Method descriptor (immutable)
   gcomp_registry_t * registry;         ///< Registry for allocator access
   gcomp_options_t * options;           ///< User-provided options (may be NULL)

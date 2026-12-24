@@ -242,6 +242,19 @@ gcomp_status_t gcomp_encoder_update(gcomp_encoder_t * encoder,
     return GCOMP_ERR_INTERNAL;
   }
 
+  // A flush part way out has closed a block, or a frame, that is not all
+  // written. Input taken now was dropped by one method and left another
+  // reporting the next flush as done without doing it.
+  // With no input there is nothing to take, and the flush's own calls are
+  // what write the rest of it.
+  if (encoder->flush_pending) {
+    if (input->used < input->size) {
+      return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
+          "a flush is still pending: repeat it until it returns GCOMP_OK");
+    }
+    return GCOMP_OK;
+  }
+
   return encoder->update_fn(encoder, input, output);
 }
 
@@ -341,7 +354,9 @@ gcomp_status_t gcomp_encoder_flush(
     return GCOMP_ERR_UNSUPPORTED;
   }
 
-  return encoder->flush_fn(encoder, output, mode);
+  const gcomp_status_t status = encoder->flush_fn(encoder, output, mode);
+  encoder->flush_pending = status == GCOMP_ERR_LIMIT;
+  return status;
 }
 
 gcomp_status_t gcomp_encoder_reset(gcomp_encoder_t * encoder) {
@@ -358,6 +373,7 @@ gcomp_status_t gcomp_encoder_reset(gcomp_encoder_t * encoder) {
     return GCOMP_ERR_UNSUPPORTED;
   }
 
+  encoder->flush_pending = 0;
   return encoder->reset_fn(encoder);
 }
 

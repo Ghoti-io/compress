@@ -234,6 +234,9 @@ typedef enum {
  * Exactly the contract @ref gcomp_encoder_finish uses: if @p output cannot
  * hold everything, flush writes what fits and returns `GCOMP_ERR_LIMIT`.
  * Drain and call again with the same mode until it returns `GCOMP_OK`.
+ * Until then gcomp_encoder_update() returns `GCOMP_ERR_INVALID_ARG` if it is
+ * given input, and does nothing if it is not; gcomp_encoder_finish() may be
+ * called instead of repeating the flush.
  * Stopping early leaves the peer without data the encoder has already
  * consumed.
  *
@@ -253,8 +256,9 @@ typedef enum {
  *   not yet emitted) and returns `GCOMP_OK`.  It is not an error.
  * - Flushing after @ref gcomp_encoder_finish has completed the stream is an
  *   error: there is nothing left to flush into.
- * - Every method in this library supports flush.  A method that did not would
- *   return `GCOMP_ERR_UNSUPPORTED`, and would do so before writing anything.
+ * - Not every method can flush (the filters, PPMd and shrink among them
+ *   cannot).  One that cannot
+ *   returns `GCOMP_ERR_UNSUPPORTED`, and would do so before writing anything.
  *
  * @param encoder The encoder
  * @param output Output buffer
