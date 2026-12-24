@@ -555,8 +555,11 @@ TEST_F(GzipLimitsTest, LimitErrorHasDetailedMessage) {
 
 // A long name is memory the header chooses, so the memory limit covers it.
 TEST(GzipMemoryLimit, AHeaderFieldCountsAgainstIt) {
-  std::vector<uint8_t> in = {0x1F, 0x8B, 8, 0x08, 0, 0, 0, 0, 0, 255};
-  in.insert(in.end(), 600000, 'n');
+  // Built at full size: GCC 16 under -O1 warns falsely on appending to a
+  // vector made from an initializer list.
+  const uint8_t header[10] = {0x1F, 0x8B, 8, 0x08, 0, 0, 0, 0, 0, 255};
+  std::vector<uint8_t> in(sizeof(header) + 600000, 'n');
+  std::memcpy(in.data(), header, sizeof(header));
   gcomp_options_t * o = nullptr;
   ASSERT_EQ(gcomp_options_create(&o), GCOMP_OK);
   ASSERT_EQ(gcomp_options_set_uint64(o, "limits.max_memory_bytes", 256u << 10),
