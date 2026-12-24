@@ -26,6 +26,7 @@
  * method "ppmd7". The model and the coder are in the two included bodies.
  */
 
+#include <ghoti.io/compress/limits.h>
 #include <ghoti.io/compress/macros.h>
 
 #include "../../autoreg/autoreg_platform.h"

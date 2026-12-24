@@ -17,6 +17,8 @@ A sliding dictionary of 4 or 8 KiB, whose output is coded with Shannon-Fano tree
 | `implode.uncompressed_size` | uint64 | 0 | Where the decoder stops, as the container records it. With 0 the decoder runs to the end of the input; the padding bits cannot start a symbol, so this works for the streams this encoder writes. |
 | `limits.max_*` | | | Output (default 512 MiB), memory, expansion ratio (default 152). |
 
+The encoder holds all of its input, so `limits.max_memory_bytes` bounds how much it takes: `gcomp_encoder_update()` returns `GCOMP_ERR_LIMIT`, without consuming anything, once building the stream could need more.
+
 ## Behaviour
 
 - **Encoder.** Buffers all the input, finds matches greedily with hash chains, builds the three trees as optimal length-limited Huffman codes (every symbol has one, since the format stores a length for each) and writes them. It does not support `gcomp_encoder_flush`. Random data grows by about 12% (a flag bit and a code for each byte); a container would store it.

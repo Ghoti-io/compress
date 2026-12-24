@@ -566,6 +566,7 @@ static gcomp_status_t im_decoder_finish(
 /* ---- the encoder ----------------------------------------------------------------- */
 
 typedef struct {
+  uint64_t max_memory; /* limits.max_memory_bytes; 0 is no limit */
   gcomp_encoder_t * pub;
   const gcomp_allocator_t * alloc;
   unsigned dict_bits, window, min_len;
@@ -618,6 +619,30 @@ static void enc_put(im_enc_t * e, uint32_t v, unsigned bits) {
   }
 }
 
+typedef struct {
+  uint16_t len; /* 0 for a literal */
+  uint16_t dist;
+  uint8_t lit;
+} im_tok_t;
+
+/* The size a buffer grown by doubling from `start` has when it holds n. */
+static uint64_t buffer_cap(uint64_t n, uint64_t start) {
+  uint64_t cap = n != 0 ? start : 0;
+  while (cap < n && cap <= UINT64_MAX / 2u) {
+    cap *= 2u;
+  }
+  return cap;
+}
+
+/* What a stream of n input bytes comes to at its largest, inside finish():
+ * the input buffer, the tokens, the match finder's chains, and the output,
+ * which for optimal codes is under two bytes per input byte and the trees. */
+static uint64_t im_memory(uint64_t n) {
+  return sizeof(im_enc_t) + buffer_cap(n, 65536u) +
+      (n + 1u) * (sizeof(im_tok_t) + sizeof(int32_t)) +
+      65536u * sizeof(int32_t) + buffer_cap(2u * n + 1024u, 4096u);
+}
+
 static gcomp_status_t im_encoder_init(gcomp_registry_t * registry,
     gcomp_options_t * options, gcomp_encoder_t * encoder) {
   const gcomp_allocator_t * alloc;
@@ -639,12 +664,18 @@ static gcomp_status_t im_encoder_init(gcomp_registry_t * registry,
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "implode.dictionary_size must be 4096 or 8192");
   }
+  if (gcomp_limits_read_memory_max(options, 0) != 0 &&
+      im_memory(0) > gcomp_limits_read_memory_max(options, 0)) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_LIMIT,
+        "implode: the encoder exceeds limits.max_memory_bytes");
+  }
   alloc = gcomp_registry_get_allocator(registry);
   e = gcomp_calloc(alloc, 1, sizeof(*e));
   if (!e) {
     return gcomp_encoder_set_error(
         encoder, GCOMP_ERR_MEMORY, "implode: out of memory");
   }
+  e->max_memory = gcomp_limits_read_memory_max(options, 0);
   e->pub = encoder;
   e->alloc = alloc;
   e->window = (unsigned)dict;
@@ -677,12 +708,6 @@ static gcomp_status_t im_encoder_reset(gcomp_encoder_t * encoder) {
   encoder->error_detail[0] = '\0';
   return GCOMP_OK;
 }
-
-typedef struct {
-  uint16_t len; /* 0 for a literal */
-  uint16_t dist;
-  uint8_t lit;
-} im_tok_t;
 
 /* Write a tree's lengths as the APPNOTE stores them: runs of equal lengths in
  * symbol order, a byte each (count - 1 in the high nibble, length - 1 in the
@@ -871,6 +896,11 @@ static gcomp_status_t im_encoder_update(gcomp_encoder_t * encoder,
   n = input->size - input->used;
   if (n == 0) {
     return GCOMP_OK;
+  }
+  if (e->max_memory != 0 &&
+      im_memory((uint64_t)e->in_len + n) > e->max_memory) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_LIMIT,
+        "implode: the input exceeds limits.max_memory_bytes");
   }
   if (e->in_len + n > e->in_cap) {
     size_t cap = e->in_cap ? e->in_cap : 65536;

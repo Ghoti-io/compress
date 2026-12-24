@@ -728,6 +728,11 @@ static gcomp_status_t pe_init(gcomp_registry_t * registry,
     return gcomp_encoder_set_error(
         encoder, GCOMP_ERR_INVALID_ARG, "%s", wrong);
   }
+  if (gcomp_limits_check_memory(memory, gcomp_limits_read_memory_max(options, 0))
+      != GCOMP_OK) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_LIMIT,
+        PPMD_NAME ": the model exceeds limits.max_memory_bytes");
+  }
   alloc = gcomp_registry_get_allocator(registry);
   e = gcomp_calloc(alloc, 1, sizeof(*e));
   if (!e) {

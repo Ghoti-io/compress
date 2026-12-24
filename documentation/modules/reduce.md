@@ -16,6 +16,8 @@ Two layers. The outer one is a bit stream (least significant bit first) of **fol
 | `reduce.uncompressed_size` | uint64 | 0 | Where the decoder stops. There is no end marker, and the padding to the byte can read as a byte or two more (a follower set of one member costs two bits a byte), so a container's size should always be given. With 0 the decoder runs to the end of the input and may add a byte or two. |
 | `limits.max_*` | | | Output (default 512 MiB), memory, expansion ratio (default 1024). |
 
+The encoder holds all of its input, so `limits.max_memory_bytes` bounds how much it takes: `gcomp_encoder_update()` returns `GCOMP_ERR_LIMIT`, without consuming anything, once building the stream could need more.
+
 ## Behaviour
 
 - **Encoder.** Buffers all the input, finds repeats of four bytes or more with hash chains, counts which bytes follow which and keeps up to 32 followers each that follow at least three times. It does not support `gcomp_encoder_flush`.

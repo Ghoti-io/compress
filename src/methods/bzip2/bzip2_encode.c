@@ -61,6 +61,7 @@
  * flush is the same as a sync flush because no block refers to another.
  */
 
+#include <ghoti.io/compress/limits.h>
 #include <ghoti.io/compress/macros.h>
 
 #include "../../core/alloc_internal.h"
@@ -586,6 +587,13 @@ static size_t arena_bytes(uint32_t n) {
   return (size_t)n * 20u + 2048u + 786432u;
 }
 
+/* What job_create() allocates for a block of n bytes, with a stage of the
+ * size given. */
+static size_t job_bytes(size_t n, size_t stage_cap) {
+  return sizeof(bz_job_t) + (n + 8u) * (2u + 2u * sizeof(uint16_t) +
+      sizeof(int32_t)) + stage_cap + arena_bytes((uint32_t)n);
+}
+
 static void job_destroy(const gcomp_allocator_t * alloc, bz_job_t * j) {
   if (!j) {
     return;
@@ -829,6 +837,26 @@ gcomp_status_t bzip2_encoder_init(gcomp_registry_t * registry,
     (void)gcomp_options_get_uint64(options, "threads.count", &threads);
     (void)gcomp_options_get_uint64(options, "limits.max_memory_bytes", &mem);
   }
+  const unsigned block_max = (unsigned)level * BZIP2_BLOCK_UNIT - 19u;
+  const size_t stage_cap = (size_t)block_max * 9u / 4u + 65536u;
+  const size_t per_job = job_bytes(block_max, stage_cap);
+  const size_t fixed = sizeof(*e) + stage_cap;
+  if (threads > 64) {
+    threads = 64;
+  }
+  if (mem != 0) {
+    /* One job is the least the encoder can work with. Fewer threads than asked
+     * for if the budget will not stretch to a job each and one more. */
+    if (gcomp_limits_check_memory(
+            fixed + per_job + sizeof(bz_job_t *), mem) != GCOMP_OK) {
+      return gcomp_encoder_set_error(encoder, GCOMP_ERR_LIMIT,
+          "bzip2: a block exceeds limits.max_memory_bytes");
+    }
+    while (threads > 1 &&
+        fixed + (threads + 1u) * (per_job + sizeof(bz_job_t *)) > mem) {
+      threads--;
+    }
+  }
   e = gcomp_calloc(alloc, 1, sizeof(*e));
   if (!e) {
     return gcomp_encoder_set_error(
@@ -837,23 +865,8 @@ gcomp_status_t bzip2_encoder_init(gcomp_registry_t * registry,
   e->pub = encoder;
   e->alloc = alloc;
   e->level = (unsigned)level;
-  e->block_max = e->level * BZIP2_BLOCK_UNIT - 19u;
-  e->stage_cap = (size_t)e->block_max * 9u / 4u + 65536u;
-  if (threads > 64) {
-    threads = 64;
-  }
-  if (threads > 1 && mem != 0) {
-    /* A job holds about 29 bytes for each byte of block. Fewer threads than
-     * asked for if the budget will not stretch, but never fewer than one. */
-    uint64_t per_job = (uint64_t)e->block_max * 38u;
-    uint64_t fit = mem / per_job;
-    if (fit < 2) {
-      threads = 1;
-    }
-    else if (threads + 1 > fit) {
-      threads = fit - 1;
-    }
-  }
+  e->block_max = block_max;
+  e->stage_cap = stage_cap;
   e->stage = gcomp_malloc(alloc, e->stage_cap);
   e->jobs_max = threads > 1 ? (unsigned)threads + 1u : 1u;
   e->max_inflight = threads > 1 ? (unsigned)threads : 0u;

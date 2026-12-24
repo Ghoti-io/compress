@@ -27,6 +27,7 @@
  * one, up to 64 KiB, so the encoder holds that and the window behind it.
  */
 
+#include <ghoti.io/compress/limits.h>
 #include <ghoti.io/compress/macros.h>
 
 #include "../../core/alloc_internal.h"
@@ -585,6 +586,14 @@ gcomp_status_t d64_encoder_init(gcomp_registry_t * registry,
   if (level < 0 || level > 9) {
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "deflate64.level must be 0 to 9");
+  }
+  /* Everything the encoder holds is allocated here, so it is checked here. */
+  if (gcomp_limits_check_memory(sizeof(*e) + (E_BUF + 16u) +
+              (((size_t)1 << E_HASH_BITS) + (E_BUF + 16u)) * sizeof(int32_t) +
+              2u * (E_BLOCK + 16u) * sizeof(uint32_t) + E_OUT_CAP,
+          gcomp_limits_read_memory_max(options, 0)) != GCOMP_OK) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_LIMIT,
+        "deflate64: the encoder exceeds limits.max_memory_bytes");
   }
   alloc = gcomp_registry_get_allocator(registry);
   e = gcomp_calloc(alloc, 1, sizeof(*e));

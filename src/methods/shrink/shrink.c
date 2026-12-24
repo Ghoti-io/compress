@@ -498,13 +498,17 @@ static gcomp_status_t sh_encoder_init(gcomp_registry_t * registry,
     gcomp_options_t * options, gcomp_encoder_t * encoder) {
   const gcomp_allocator_t * alloc;
   sh_enc_t * e;
-  (void)options;
   if (!registry || !encoder) {
     if (encoder) {
       return gcomp_encoder_set_error(
           encoder, GCOMP_ERR_INVALID_ARG, "registry must be non-NULL");
     }
     return GCOMP_ERR_INVALID_ARG;
+  }
+  if (gcomp_limits_check_memory(sizeof(*e),
+          gcomp_limits_read_memory_max(options, 0)) != GCOMP_OK) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_LIMIT,
+        "shrink: the encoder exceeds limits.max_memory_bytes");
   }
   alloc = gcomp_registry_get_allocator(registry);
   e = gcomp_calloc(alloc, 1, sizeof(*e));

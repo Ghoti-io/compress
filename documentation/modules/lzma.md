@@ -24,7 +24,7 @@ Both are auto-registered with the default registry when the library loads. For a
 | `lzma.dict_size` | uint64 | 8 MiB | Dictionary in bytes, 4096..4294967295. A raw decoder needs it; an encoder uses the preset's unless it is set. |
 | `lzma.uncompressed_size` | uint64 | largest value | The bytes the stream holds, so that it needs no end marker. A decoder stops there; an encoder writes it in the header and refuses any other length. The default means unstated. |
 | `limits.max_output_bytes` | uint64 | 512 MiB | Maximum decompressed output. |
-| `limits.max_memory_bytes` | uint64 | 0 (unlimited) | Maximum working memory, window and literal coders together. |
+| `limits.max_memory_bytes` | uint64 | 0 (unlimited) | Maximum working memory, window and literal coders together. An encoder allocates everything when it is created and is refused there with `GCOMP_ERR_LIMIT`. |
 | `limits.max_expansion_ratio` | uint64 | 8192 | Maximum output/input ratio. The format cannot exceed about 7020: the cheapest symbol is a 273-byte match at the last distance, fourteen decisions of at least 0.022 bits each. |
 | `limits.max_window_bytes` | uint64 | 1.5 GiB | The largest window a stream may claim, which is xz's largest. |
 

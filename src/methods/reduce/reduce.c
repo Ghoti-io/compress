@@ -446,6 +446,7 @@ static gcomp_status_t rd_decoder_finish(
 /* ---- the encoder ------------------------------------------------------------------ */
 
 typedef struct {
+  uint64_t max_memory; /* limits.max_memory_bytes; 0 is no limit */
   gcomp_encoder_t * pub;
   const gcomp_allocator_t * alloc;
   unsigned factor, shift, mask, window;
@@ -490,6 +491,27 @@ static void enc_put(rd_enc_t * e, uint32_t v, unsigned bits) {
   }
 }
 
+/* The size a buffer grown by doubling from `start` has when it holds n. */
+static uint64_t buffer_cap(uint64_t n, uint64_t start) {
+  uint64_t cap = n != 0 ? start : 0;
+  while (cap < n && cap <= UINT64_MAX / 2u) {
+    cap *= 2u;
+  }
+  return cap;
+}
+
+/* What a stream of n input bytes comes to at its largest, inside finish():
+ * the input buffer, the inner layer (at most 2n), and then either the match
+ * finder's chains or the follower counts and the output, which is at most
+ * 8384 bytes of sets and 9 bits for each inner byte. */
+static uint64_t rd_memory(uint64_t n) {
+  const uint64_t chains = (n + 1u) * sizeof(int32_t) + 65536u * sizeof(int32_t);
+  const uint64_t coded = 256u * 256u * sizeof(uint32_t) +
+      buffer_cap(8392u + (18u * n + 7u) / 8u, 4096u);
+  return sizeof(rd_enc_t) + buffer_cap(n, 65536u) + 2u * n + 16u +
+      (chains > coded ? chains : coded);
+}
+
 static gcomp_status_t rd_encoder_init(gcomp_registry_t * registry,
     gcomp_options_t * options, gcomp_encoder_t * encoder) {
   const gcomp_allocator_t * alloc;
@@ -509,12 +531,18 @@ static gcomp_status_t rd_encoder_init(gcomp_registry_t * registry,
     return gcomp_encoder_set_error(
         encoder, GCOMP_ERR_INVALID_ARG, "reduce.factor must be 1 to 4");
   }
+  if (gcomp_limits_read_memory_max(options, 0) != 0 &&
+      rd_memory(0) > gcomp_limits_read_memory_max(options, 0)) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_LIMIT,
+        "reduce: the encoder exceeds limits.max_memory_bytes");
+  }
   alloc = gcomp_registry_get_allocator(registry);
   e = gcomp_calloc(alloc, 1, sizeof(*e));
   if (!e) {
     return gcomp_encoder_set_error(
         encoder, GCOMP_ERR_MEMORY, "reduce: out of memory");
   }
+  e->max_memory = gcomp_limits_read_memory_max(options, 0);
   e->pub = encoder;
   e->alloc = alloc;
   e->factor = (unsigned)factor;
@@ -716,6 +744,11 @@ static gcomp_status_t rd_encoder_update(gcomp_encoder_t * encoder,
   n = input->size - input->used;
   if (n == 0) {
     return GCOMP_OK;
+  }
+  if (e->max_memory != 0 &&
+      rd_memory((uint64_t)e->in_len + n) > e->max_memory) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_LIMIT,
+        "reduce: the input exceeds limits.max_memory_bytes");
   }
   if (e->in_len + n > e->in_cap) {
     size_t cap = e->in_cap ? e->in_cap : 65536;

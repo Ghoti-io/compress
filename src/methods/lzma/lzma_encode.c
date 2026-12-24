@@ -60,6 +60,7 @@
  * stale entry costs time and never correctness.
  */
 
+#include <ghoti.io/compress/limits.h>
 #include <ghoti.io/compress/macros.h>
 
 #include "../../core/alloc_internal.h"
@@ -1541,6 +1542,38 @@ static unsigned ceil_log2_u32(uint32_t v) {
   return n;
 }
 
+static unsigned enc_head_bits(uint32_t dict_size) {
+  unsigned bits = ceil_log2_u32(dict_size);
+  return bits < 16 ? 16 : bits > 22 ? 22 : bits;
+}
+
+/* One dictionary of history and room for the input being gathered. */
+static size_t enc_window_cap(uint32_t dict_size) {
+  return (size_t)dict_size +
+      (dict_size > (1u << 20) ? dict_size : (1u << 20));
+}
+
+/* Everything lzma_encoder_init() allocates, for limits.max_memory_bytes. The
+ * sum is made in 64 bits: a 4 GiB dictionary does not fit 32. */
+static size_t enc_memory(
+    int lzma2, unsigned lc, unsigned lp, uint32_t dict_size, int optimal) {
+  const uint64_t prev_n = (uint64_t)1 << ceil_log2_u32(dict_size);
+  const uint64_t lit = lzma_lit_count(lc, lp) * (uint64_t)sizeof(uint16_t);
+  const uint64_t nodes = ENC_OPT_MAX + 2u * LZMA_MATCH_MAX + 4u;
+  uint64_t total = sizeof(lzma_enc_t) + (uint64_t)enc_window_cap(dict_size) +
+      (((uint64_t)1 << enc_head_bits(dict_size)) + 2u * 65536u) *
+          sizeof(uint32_t) +
+      (optimal ? 2u : 1u) * prev_n * sizeof(uint32_t) + lit + ENC_STAGE_CAP +
+      (lzma2 ? lit : 0);
+  if (optimal) {
+    total += nodes * (sizeof(enc_opt_t) + sizeof(enc_sym_t)) +
+        (((uint64_t)1 << (lc + lp)) << 8) *
+            (sizeof(uint16_t) + sizeof(uint32_t)) +
+        ENC_MLIT_ENTRIES * sizeof(enc_mlit_t);
+  }
+  return total > SIZE_MAX ? SIZE_MAX : (size_t)total;
+}
+
 gcomp_status_t lzma_encoder_init(gcomp_registry_t * registry,
     gcomp_options_t * options, gcomp_encoder_t * encoder, int lzma2) {
   const gcomp_allocator_t * alloc = gcomp_registry_get_allocator(registry);
@@ -1548,7 +1581,7 @@ gcomp_status_t lzma_encoder_init(gcomp_registry_t * registry,
   int64_t preset = 6, lc = 3, lp = 0, pb = 2;
   uint64_t dict = 0, size = UINT64_MAX;
   int raw = 0;
-  size_t slack, prev_n;
+  size_t prev_n;
 
   /* The ranges are the schema's: gcomp_encoder_create() has validated every
    * option against it before this runs. What the schema cannot say is that
@@ -1572,6 +1605,14 @@ gcomp_status_t lzma_encoder_init(gcomp_registry_t * registry,
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "lzma2: lc + lp may not exceed 4");
   }
+  if (gcomp_limits_check_memory(
+          enc_memory(lzma2, (unsigned)lc, (unsigned)lp,
+              dict != 0 ? (uint32_t)dict : g_presets[preset].dict,
+              g_presets[preset].optimal),
+          gcomp_limits_read_memory_max(options, 0)) != GCOMP_OK) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_LIMIT,
+        "lzma: the encoder exceeds limits.max_memory_bytes");
+  }
   e = gcomp_calloc(alloc, 1, sizeof(*e));
   if (!e) {
     return gcomp_encoder_set_error(
@@ -1591,17 +1632,10 @@ gcomp_status_t lzma_encoder_init(gcomp_registry_t * registry,
   e->bt_depth = e->depth;
   e->known_size = size;
   e->lit_count = lzma_lit_count(e->lc, e->lp);
-  e->head_bits = ceil_log2_u32(e->dict_size);
-  if (e->head_bits < 16) {
-    e->head_bits = 16;
-  }
-  if (e->head_bits > 22) {
-    e->head_bits = 22;
-  }
+  e->head_bits = enc_head_bits(e->dict_size);
   prev_n = (size_t)1 << ceil_log2_u32(e->dict_size);
   e->prev_mask = (uint32_t)(prev_n - 1u);
-  slack = e->dict_size > (1u << 20) ? e->dict_size : (1u << 20);
-  e->win_cap = (size_t)e->dict_size + slack;
+  e->win_cap = enc_window_cap(e->dict_size);
 
   e->win = gcomp_malloc(alloc, e->win_cap);
   e->head = gcomp_calloc(alloc, (size_t)1 << e->head_bits, sizeof(uint32_t));

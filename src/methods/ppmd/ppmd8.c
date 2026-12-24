@@ -27,6 +27,7 @@
  * bodies.
  */
 
+#include <ghoti.io/compress/limits.h>
 #include <ghoti.io/compress/macros.h>
 
 #include "../../autoreg/autoreg_platform.h"

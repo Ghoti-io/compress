@@ -8,10 +8,14 @@
 
 #include "test_helpers.h"
 #include <cstdint>
+#include <ghoti.io/compress/compress.h>
 #include <ghoti.io/compress/errors.h>
 #include <ghoti.io/compress/limits.h>
 #include <ghoti.io/compress/options.h>
+#include <ghoti.io/compress/registry.h>
+#include <ghoti.io/compress/stream.h>
 #include <gtest/gtest.h>
+#include <vector>
 
 class LimitsTest : public ::testing::Test {
 protected:
@@ -525,4 +529,64 @@ TEST_F(LimitsTest, CheckOutputTakesASizeWiderThanSizeT) {
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
+}
+
+// Encoders that allocate by their options refuse a memory limit those options
+// cannot fit, at creation; with no limit, or a generous one, they work.
+TEST(EncoderMemoryLimit, EncodersRefuseALimitTheyCannotFit) {
+  const char * methods[] = {"deflate64", "bzip2", "lzma", "lzma2", "shrink",
+      "reduce", "implode", "ppmd7", "ppmd8"};
+  gcomp_registry_t * registry = gcomp_registry_default();
+  for (const char * method : methods) {
+    SCOPED_TRACE(method);
+    gcomp_options_t * options = nullptr;
+    ASSERT_EQ(gcomp_options_create(&options), GCOMP_OK);
+    ASSERT_EQ(gcomp_options_set_uint64(
+                  options, "limits.max_memory_bytes", 1000),
+        GCOMP_OK);
+    gcomp_encoder_t * encoder = nullptr;
+    EXPECT_EQ(gcomp_encoder_create(registry, method, options, &encoder),
+        GCOMP_ERR_LIMIT);
+    gcomp_encoder_destroy(encoder);
+
+    ASSERT_EQ(gcomp_options_set_uint64(
+                  options, "limits.max_memory_bytes", 256u << 20),
+        GCOMP_OK);
+    encoder = nullptr;
+    EXPECT_EQ(gcomp_encoder_create(registry, method, options, &encoder),
+        GCOMP_OK);
+    gcomp_encoder_destroy(encoder);
+    encoder = nullptr;
+    EXPECT_EQ(gcomp_encoder_create(registry, method, nullptr, &encoder),
+        GCOMP_OK);
+    gcomp_encoder_destroy(encoder);
+    gcomp_options_destroy(options);
+  }
+}
+
+// reduce and implode hold all their input, so the input counts too, and is
+// refused before it is taken.
+TEST(EncoderMemoryLimit, BufferingEncodersCountTheirInput) {
+  gcomp_registry_t * registry = gcomp_registry_default();
+  std::vector<uint8_t> data(1u << 20, 'a'), out(1u << 16);
+  for (const char * method : {"reduce", "implode"}) {
+    SCOPED_TRACE(method);
+    gcomp_options_t * options = nullptr;
+    ASSERT_EQ(gcomp_options_create(&options), GCOMP_OK);
+    ASSERT_EQ(gcomp_options_set_uint64(
+                  options, "limits.max_memory_bytes", 2u << 20),
+        GCOMP_OK);
+    gcomp_encoder_t * encoder = nullptr;
+    ASSERT_EQ(gcomp_encoder_create(registry, method, options, &encoder),
+        GCOMP_OK);
+    gcomp_buffer_t in = {data.data(), 1000, 0};
+    gcomp_buffer_t ob = {out.data(), out.size(), 0};
+    EXPECT_EQ(gcomp_encoder_update(encoder, &in, &ob), GCOMP_OK);
+    in = {data.data(), data.size(), 0};
+    EXPECT_EQ(gcomp_encoder_update(encoder, &in, &ob), GCOMP_ERR_LIMIT);
+    EXPECT_EQ(in.used, 0u);
+    EXPECT_EQ(gcomp_encoder_finish(encoder, &ob), GCOMP_OK);
+    gcomp_encoder_destroy(encoder);
+    gcomp_options_destroy(options);
+  }
 }

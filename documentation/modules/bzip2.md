@@ -18,7 +18,7 @@ bzip2 is auto-registered with the default registry when the library loads. For a
 | `bzip2.concat` | bool | true | Decoder: read every stream in the input, as `bzip2 -d` does. Set false to stop after the first: the bytes after it are not read as a stream, and the whole bytes the decoder had already taken into its bit buffer are given back by `gcomp_decoder_unconsumed()`, for a container (zip's data descriptor) whose own bytes follow. |
 | `threads.count` | uint64 | 1 | Encoder worker threads. Blocks are coded in parallel and spliced into the stream in order, so the output is the same bytes whatever this is. `limits.max_memory_bytes`, when set, lowers it if a job per thread would not fit. |
 | `limits.max_output_bytes` | uint64 | 512 MiB | Maximum decompressed output. |
-| `limits.max_memory_bytes` | uint64 | 0 (unlimited) | Maximum working memory. A block costs four bytes per byte of its level's size, 3.6 MB at level 9, and is checked before it is allocated. |
+| `limits.max_memory_bytes` | uint64 | 0 (unlimited) | Maximum working memory. A block costs the decoder four bytes per byte of its level's size, 3.6 MB at level 9, and is checked before it is allocated. An encoder needs about 32 MB at level 9 for one block and is refused at creation with `GCOMP_ERR_LIMIT` if the limit is lower. |
 | `limits.max_expansion_ratio` | uint64 | 2500000 | Maximum output/input ratio. The format's own ceiling is about 2.2 million to one (`bzip2.h` has the arithmetic); a real encoder reaches about 1.3 million on zeros. |
 
 Unknown keys are refused when the encoder or decoder is created.
