@@ -291,8 +291,8 @@ TEST(ZstdDictFormat, RepeatOffsetsComeBackOnReset) {
  * the work was dropped rather than shipped with a gate that could not fail.
  *
  * **If this test ever fails, the encoder has begun using them**, and the
- * parallel encoder's first job needs the same values - see
- * notes/compress/TODO.md. Nothing else here depends on the answer.
+ * parallel encoder's first job needs the same values.
+ * Nothing else here depends on the answer.
  *
  * The other half of a formatted dictionary, the Huffman and FSE tables, is not
  * a thread question at all: `zstd_dict_parsed_t` carries them and only

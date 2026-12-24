@@ -970,7 +970,7 @@ uint32_t zstd_window_log_to_size(uint8_t window_log);
  * bottleneck - everything from w/8 up is within a few per cent of the best.
  * The window buffer is also the small allocation here: the chain table is four
  * bytes per window byte, so a quarter more window buffer is 6% more memory at
- * window_log 25, not 25%.  notes/compress/PERFORMANCE.md has the sweep.
+ * window_log 25, not 25%.
  *
  * Never less than one block, because the buffer must always have room to append
  * the block being compressed - that is the invariant the stream path in
