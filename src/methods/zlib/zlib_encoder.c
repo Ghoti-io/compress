@@ -234,7 +234,7 @@ gcomp_status_t zlib_encoder_update(gcomp_encoder_t * encoder,
 
   zlib_encoder_state_t * state = encoder->method_state;
 
-  if (state->finishing && state->stage != ZLIB_ENC_STAGE_DONE) {
+  if (state->finishing) {
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "zlib encoder update after finish");
   }

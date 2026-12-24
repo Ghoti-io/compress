@@ -3838,9 +3838,6 @@ gcomp_status_t gcomp_deflate_encoder_update(gcomp_encoder_t * encoder,
         encoder, GCOMP_ERR_INTERNAL, "deflate encoder state is NULL");
   }
 
-  if (st->stage == DEFLATE_ENC_STAGE_DONE) {
-    return GCOMP_OK;
-  }
   if (st->finishing) {
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "deflate encoder update after finish");

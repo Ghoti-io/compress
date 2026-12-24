@@ -244,6 +244,7 @@ typedef struct lzma_enc_s {
   int header_done;
   int marker_done;
   int finished;
+  int finishing; /* finish() has been called: no more input or flushes */
 
   /* the optimal parser */
   int optimal;
@@ -1532,6 +1533,7 @@ static void enc_stream_reset(lzma_enc_t * e) {
   e->header_done = 0;
   e->marker_done = 0;
   e->finished = 0;
+  e->finishing = 0;
 }
 
 static unsigned ceil_log2_u32(uint32_t v) {
@@ -1904,7 +1906,7 @@ gcomp_status_t lzma_encoder_update(gcomp_encoder_t * encoder,
   if (!e) {
     return GCOMP_ERR_INVALID_ARG;
   }
-  if (e->finished) {
+  if (e->finishing) {
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "lzma: encoder update after finish");
   }
@@ -1945,6 +1947,13 @@ gcomp_status_t lzma_encoder_finish(
   if (!e) {
     return GCOMP_ERR_INVALID_ARG;
   }
+  /* Too little input is refused without ending anything: the rest may still
+   * be given. */
+  if (e->known_size != UINT64_MAX && e->in_total != e->known_size) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
+        "lzma: input length is not lzma.uncompressed_size");
+  }
+  e->finishing = 1;
   for (;;) {
     enc_drain(e, output);
     if (e->stage_len != 0) {
@@ -1952,10 +1961,6 @@ gcomp_status_t lzma_encoder_finish(
     }
     if (e->finished) {
       return GCOMP_OK;
-    }
-    if (e->known_size != UINT64_MAX && e->in_total != e->known_size) {
-      return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
-          "lzma: input length is not lzma.uncompressed_size");
     }
     if (enc_has_pending(e)) {
       enc_run(e, 1);
@@ -1981,7 +1986,7 @@ gcomp_status_t lzma_encoder_flush(
   if (!e) {
     return GCOMP_ERR_INVALID_ARG;
   }
-  if (e->finished) {
+  if (e->finishing) {
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "lzma2: encoder cannot flush after finish");
   }

@@ -1106,7 +1106,8 @@ gcomp_status_t lz4_encoder_update(gcomp_encoder_t * encoder,
   }
 
   if (state->finish_called) {
-    return GCOMP_ERR_INTERNAL;
+    return gcomp_encoder_set_error(
+        encoder, GCOMP_ERR_INVALID_ARG, "lz4 encoder update after finish");
   }
 
   // Write header first

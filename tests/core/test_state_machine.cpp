@@ -108,13 +108,12 @@ TEST_F(StateMachineTest, Encoder_UpdateAfterFinish) {
   s = gcomp_encoder_finish(encoder, &out_buf);
   EXPECT_EQ(GCOMP_OK, s);
 
-  // Try update() after finish() - encoder is in DONE state
-  // This should return OK but not process any data
+  // update() after finish() is refused: nothing is taken or written
   in_buf.used = 0;
   size_t prev_out = out_buf.used;
   s = gcomp_encoder_update(encoder, &in_buf, &out_buf);
-  EXPECT_EQ(GCOMP_OK, s);
-  // No additional output expected
+  EXPECT_EQ(GCOMP_ERR_INVALID_ARG, s);
+  EXPECT_EQ(0u, in_buf.used);
   EXPECT_EQ(prev_out, out_buf.used);
 
   gcomp_encoder_destroy(encoder);

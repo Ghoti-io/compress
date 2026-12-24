@@ -130,6 +130,10 @@ gcomp_status_t rle_encoder_update(gcomp_encoder_t * encoder,
   }
 
   rle_encoder_state_t * state = (rle_encoder_state_t *)encoder->method_state;
+  if (state->finish_called) {
+    return gcomp_encoder_set_error(
+        encoder, GCOMP_ERR_INVALID_ARG, "RLE encoder update after finish");
+  }
   size_t input_avail = input->size - input->used;
   size_t output_avail = output->size - output->used;
   if (input_avail == 0 || output_avail == 0) {
@@ -176,13 +180,13 @@ gcomp_status_t rle_encoder_finish(
 
   rle_encoder_state_t * state = (rle_encoder_state_t *)encoder->method_state;
   uint8_t * out_ptr = (uint8_t *)output->data;
+  state->finish_called = true;
   gcomp_status_t s =
       rle_profile_encode_finish(state, out_ptr, output->size, &output->used);
   if (s != GCOMP_OK) {
     return gcomp_encoder_set_error(
         encoder, s, "RLE profile encode finish failed");
   }
-  state->finish_called = true;
   return GCOMP_OK;
 }
 

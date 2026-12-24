@@ -467,7 +467,7 @@ gcomp_status_t gzip_encoder_update(gcomp_encoder_t * encoder,
   gzip_encoder_state_t * state = (gzip_encoder_state_t *)encoder->method_state;
   gcomp_status_t status;
 
-  if (state->finishing && state->stage != GZIP_ENC_STAGE_DONE) {
+  if (state->finishing) {
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "gzip encoder update after finish");
   }

@@ -136,8 +136,12 @@ GCOMP_API gcomp_status_t gcomp_encoder_update(
  * @brief Finish encoding
  *
  * Finalizes the compression stream, flushes any pending output, and
- * emits trailers (if applicable). After calling this, the encoder
- * should not be used for further updates unless reset is called.
+ * emits trailers (if applicable). From the first call on, whether or not the
+ * end has all been written, gcomp_encoder_update() and gcomp_encoder_flush()
+ * return GCOMP_ERR_INVALID_ARG and take and write nothing, until the encoder
+ * is reset. (A flush of an encoder that cannot flush returns
+ * GCOMP_ERR_UNSUPPORTED, as ever.) The refusal leaves the stream as it was, so
+ * finishing can go on.
  *
  * Idempotent: once finish returns GCOMP_OK (stream complete), subsequent
  * finish calls are safe and return GCOMP_OK without writing output again

@@ -166,6 +166,24 @@ const gcomp_method_t * gcomp_registry_find(
   return NULL;
 }
 
+size_t gcomp_registry_names(
+    const gcomp_registry_t * registry, const char ** names, size_t cap) {
+  size_t n = 0;
+  if (!registry) {
+    return 0;
+  }
+  for (size_t i = 0; i < GCOMP_REGISTRY_HASH_SIZE; i++) {
+    for (const gcomp_registry_entry_t * e = registry->buckets[i]; e;
+        e = e->next) {
+      if (names && n < cap) {
+        names[n] = e->method->name;
+      }
+      n++;
+    }
+  }
+  return n;
+}
+
 const gcomp_allocator_t * gcomp_registry_get_allocator(
     const gcomp_registry_t * registry) {
   if (!registry) {

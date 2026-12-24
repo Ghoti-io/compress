@@ -84,6 +84,7 @@ typedef struct {
   size_t hdr_size;
 
   int header_done, block_open, closing, finished, tail_built;
+  int finishing; /* finish() has been called: no more input or flushes */
   uint8_t q[Q_CAP];
   size_t qpos, qlen;
   uint64_t block_in, block_out;
@@ -266,6 +267,7 @@ static size_t index_memory(size_t records) {
 static void state_reset(xz_enc_t * e) {
   e->header_done = e->block_open = e->closing = e->finished = 0;
   e->tail_built = 0;
+  e->finishing = 0;
   e->qpos = e->qlen = 0;
   e->block_in = e->block_out = 0;
   e->rec_n = 0;
@@ -914,7 +916,7 @@ gcomp_status_t xz_encoder_update(gcomp_encoder_t * encoder,
   if (!e) {
     return GCOMP_ERR_INVALID_ARG;
   }
-  if (e->finished || e->tail_built) {
+  if (e->finishing) {
     return gcomp_encoder_set_error(
         encoder, GCOMP_ERR_INVALID_ARG, "xz: encoder update after finish");
   }
@@ -1027,6 +1029,7 @@ gcomp_status_t xz_encoder_finish(
   if (!e) {
     return GCOMP_ERR_INVALID_ARG;
   }
+  e->finishing = 1;
   for (;;) {
     gcomp_status_t s;
     drain(e, output);
@@ -1086,7 +1089,7 @@ gcomp_status_t xz_encoder_flush(
   if (!e) {
     return GCOMP_ERR_INVALID_ARG;
   }
-  if (e->finished || e->tail_built) {
+  if (e->finishing) {
     return gcomp_encoder_set_error(
         encoder, GCOMP_ERR_INVALID_ARG, "xz: encoder cannot flush after finish");
   }
