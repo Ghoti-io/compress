@@ -24,7 +24,10 @@
 
 #include "ghoti.io/compress/compress.h"
 #include "ghoti.io/compress/macros.h"
+#include "ghoti.io/compress/registry.h"
 #include "ghoti.io/compress/stream.h"
+
+#include "fuzz_check.h"
 
 // Maximum input size to prevent excessive memory usage
 #define MAX_INPUT_SIZE (1024 * 1024) // 1 MB
@@ -83,7 +86,9 @@ static void fuzz_decoder_streaming(
   gcomp_status_t status;
 
   // Create decoder
-  status = gcomp_decoder_create(NULL, "deflate", NULL, &decoder);
+  status =
+      gcomp_decoder_create(gcomp_registry_default(), "deflate", NULL, &decoder);
+  fuzz_check_created(status);
   if (status != GCOMP_OK) {
     return;
   }
@@ -93,6 +98,7 @@ static void fuzz_decoder_streaming(
   size_t output_offset = 0;
   size_t chunk_size = 1; // Start with 1-byte chunks, vary later
 
+  int failed = 0;
   while (input_offset < input_size) {
     // Vary chunk size to test different streaming patterns
     chunk_size = (chunk_size * 7 + 13) % 1024 + 1;
@@ -114,6 +120,7 @@ static void fuzz_decoder_streaming(
         .data = output + output_offset, .size = out_remaining, .used = 0};
 
     status = gcomp_decoder_update(decoder, &in_buf, &out_buf);
+    fuzz_check_data_status(status, &failed);
 
     input_offset += in_buf.used;
     output_offset += out_buf.used;
@@ -122,13 +129,18 @@ static void fuzz_decoder_streaming(
     if (status != GCOMP_OK && status != GCOMP_ERR_LIMIT) {
       break;
     }
+    // No progress: the stream has ended and left input over, or the output is
+    // full.
+    if (in_buf.used == 0 && out_buf.used == 0) {
+      break;
+    }
   }
 
   // Try to finish (may fail for incomplete/corrupt streams - that's fine)
   gcomp_buffer_t out_buf = {.data = output + output_offset,
       .size = OUTPUT_BUFFER_SIZE - output_offset,
       .used = 0};
-  gcomp_decoder_finish(decoder, &out_buf);
+  fuzz_check_data_status(gcomp_decoder_finish(decoder, &out_buf), &failed);
 
   gcomp_decoder_destroy(decoder);
 }
@@ -141,8 +153,8 @@ static void fuzz_decoder_buffer(
   size_t output_size = OUTPUT_BUFFER_SIZE;
 
   // This may fail for invalid input - that's expected and fine
-  gcomp_decode_buffer(NULL, "deflate", NULL, input, input_size, output,
-      output_size, &output_size);
+  fuzz_check_buffer_status(gcomp_decode_buffer(NULL, "deflate", NULL, input,
+      input_size, output, output_size, &output_size));
 }
 
 int main(GCOMP_MAYBE_UNUSED(int argc), GCOMP_MAYBE_UNUSED(char ** argv)) {

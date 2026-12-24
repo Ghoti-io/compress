@@ -18,8 +18,11 @@
 #include "ghoti.io/compress/compress.h"
 #include "ghoti.io/compress/macros.h"
 #include "ghoti.io/compress/options.h"
+#include "ghoti.io/compress/registry.h"
 #include "ghoti.io/compress/rle.h"
 #include "ghoti.io/compress/stream.h"
+
+#include "fuzz_check.h"
 
 #define MAX_INPUT_SIZE (256 * 1024) // 256 KB
 
@@ -90,7 +93,9 @@ static void fuzz_encoder_streaming(const uint8_t * input, size_t input_size,
     gcomp_options_set_string(opts, "rle.format", format);
   }
 
-  status = gcomp_encoder_create(NULL, "rle", opts, &encoder);
+  status =
+      gcomp_encoder_create(gcomp_registry_default(), "rle", opts, &encoder);
+  fuzz_check_created(status);
   if (opts) {
     gcomp_options_destroy(opts);
   }
@@ -122,6 +127,11 @@ static void fuzz_encoder_streaming(const uint8_t * input, size_t input_size,
     if (status != GCOMP_OK) {
       gcomp_encoder_destroy(encoder);
       return;
+    }
+    // No progress: the stream has ended and left input over, or the output is
+    // full.
+    if (in_buf.used == 0 && out_buf.used == 0) {
+      break;
     }
   }
 

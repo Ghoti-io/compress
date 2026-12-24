@@ -22,6 +22,8 @@
 #include "ghoti.io/compress/registry.h"
 #include "ghoti.io/compress/stream.h"
 
+#include "fuzz_check.h"
+
 static gcomp_registry_t * registry;
 
 #define MAX_INPUT_SIZE (256 * 1024)
@@ -120,6 +122,7 @@ static void fuzz_encoder_streaming(const uint8_t * input, size_t input_size,
   gcomp_options_t * opts = encoder_options(lgwin, level);
   gcomp_status_t status =
       gcomp_encoder_create(registry, method_of(lgwin), opts, &encoder);
+  fuzz_check_created(status);
   if (opts) {
     gcomp_options_destroy(opts);
   }

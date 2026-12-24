@@ -20,8 +20,11 @@
 #include "ghoti.io/compress/compress.h"
 #include "ghoti.io/compress/macros.h"
 #include "ghoti.io/compress/options.h"
+#include "ghoti.io/compress/registry.h"
 #include "ghoti.io/compress/rle.h"
 #include "ghoti.io/compress/stream.h"
+
+#include "fuzz_check.h"
 
 #define MAX_INPUT_SIZE (256 * 1024) // 256 KB
 
@@ -127,7 +130,9 @@ static void test_roundtrip_streaming(const uint8_t * original,
     gcomp_options_set_string(enc_opts, "rle.format", format);
   }
 
-  status = gcomp_encoder_create(NULL, "rle", enc_opts, &encoder);
+  status =
+      gcomp_encoder_create(gcomp_registry_default(), "rle", enc_opts, &encoder);
+  fuzz_check_created(status);
   if (enc_opts) {
     gcomp_options_destroy(enc_opts);
   }
@@ -159,6 +164,11 @@ static void test_roundtrip_streaming(const uint8_t * original,
       gcomp_encoder_destroy(encoder);
       return;
     }
+    // No progress: the stream has ended and left input over, or the output is
+    // full.
+    if (in_buf.used == 0 && out_buf.used == 0) {
+      break;
+    }
   }
 
   gcomp_buffer_t finish_buf = {.data = compress_buf + out_offset,
@@ -180,7 +190,9 @@ static void test_roundtrip_streaming(const uint8_t * original,
     gcomp_options_set_uint64(dec_opts, "limits.max_expansion_ratio", 0);
   }
 
-  status = gcomp_decoder_create(NULL, "rle", dec_opts, &decoder);
+  status =
+      gcomp_decoder_create(gcomp_registry_default(), "rle", dec_opts, &decoder);
+  fuzz_check_created(status);
   if (dec_opts) {
     gcomp_options_destroy(dec_opts);
   }
@@ -212,6 +224,11 @@ static void test_roundtrip_streaming(const uint8_t * original,
     if (status != GCOMP_OK) {
       gcomp_decoder_destroy(decoder);
       abort();
+    }
+    // No progress: the stream has ended and left input over, or the output is
+    // full.
+    if (in_buf.used == 0 && out_buf.used == 0) {
+      break;
     }
   }
 

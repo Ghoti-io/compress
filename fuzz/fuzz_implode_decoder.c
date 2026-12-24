@@ -22,6 +22,8 @@
 #include "ghoti.io/compress/registry.h"
 #include "ghoti.io/compress/stream.h"
 
+#include "fuzz_check.h"
+
 static gcomp_registry_t * registry;
 
 #define MAX_INPUT_SIZE (256 * 1024)
@@ -81,6 +83,7 @@ static void fuzz_decoder_streaming(const uint8_t * input, size_t input_size,
   gcomp_options_t * opts = decoder_options(input_size > 0 ? input[0] : 0, input_size > 2 ? ((size_t)input[1] << 8 | input[2]) * 8 : 0);
   gcomp_status_t status =
       gcomp_decoder_create(registry, "implode", opts, &decoder);
+  fuzz_check_created(status);
   if (opts) {
     gcomp_options_destroy(opts);
   }
@@ -92,6 +95,7 @@ static void fuzz_decoder_streaming(const uint8_t * input, size_t input_size,
   size_t output_offset = 0;
   size_t chunk_size = 1;
 
+  int failed = 0;
   while (input_offset < input_size && output_offset < OUTPUT_BUFFER_SIZE) {
     chunk_size = (chunk_size * 7 + 13) % 1024 + 1;
     size_t remaining = input_size - input_offset;
@@ -106,6 +110,7 @@ static void fuzz_decoder_streaming(const uint8_t * input, size_t input_size,
         .used = 0};
 
     status = gcomp_decoder_update(decoder, &in_buf, &out_buf);
+    fuzz_check_data_status(status, &failed);
     input_offset += in_buf.used;
     output_offset += out_buf.used;
     if (status != GCOMP_OK && status != GCOMP_ERR_LIMIT) {
@@ -120,7 +125,7 @@ static void fuzz_decoder_streaming(const uint8_t * input, size_t input_size,
     gcomp_buffer_t out_buf = {.data = output + output_offset,
         .size = OUTPUT_BUFFER_SIZE - output_offset,
         .used = 0};
-    gcomp_decoder_finish(decoder, &out_buf);
+    fuzz_check_data_status(gcomp_decoder_finish(decoder, &out_buf), &failed);
   }
   gcomp_decoder_destroy(decoder);
 }
@@ -129,8 +134,8 @@ static void fuzz_decoder_buffer(const uint8_t * input, size_t input_size,
     uint8_t * output) {
   size_t output_size = OUTPUT_BUFFER_SIZE;
   gcomp_options_t * opts = decoder_options(input_size > 0 ? input[0] : 0, input_size > 2 ? ((size_t)input[1] << 8 | input[2]) * 8 : 0);
-  gcomp_decode_buffer(registry, "implode", opts, input, input_size, output,
-      output_size, &output_size);
+  fuzz_check_buffer_status(gcomp_decode_buffer(registry, "implode", opts, input,
+      input_size, output, output_size, &output_size));
   if (opts) {
     gcomp_options_destroy(opts);
   }

@@ -21,6 +21,8 @@
 #include "ghoti.io/compress/registry.h"
 #include "ghoti.io/compress/stream.h"
 
+#include "fuzz_check.h"
+
 static gcomp_registry_t * registry;
 
 #define MAX_INPUT_SIZE (64 * 1024)
@@ -143,6 +145,7 @@ static void test_roundtrip_streaming(const uint8_t * original,
   gcomp_options_t * enc_opts = encoder_options(lgwin, level);
   gcomp_status_t status =
       gcomp_encoder_create(registry, "implode", enc_opts, &encoder);
+  fuzz_check_created(status);
   if (enc_opts) {
     gcomp_options_destroy(enc_opts);
   }
@@ -186,6 +189,7 @@ static void test_roundtrip_streaming(const uint8_t * original,
 
   gcomp_options_t * dec_opts = decoder_options(lgwin, original_size);
   status = gcomp_decoder_create(registry, "implode", dec_opts, &decoder);
+  fuzz_check_created(status);
   if (dec_opts) {
     gcomp_options_destroy(dec_opts);
   }

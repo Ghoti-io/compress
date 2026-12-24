@@ -17,8 +17,11 @@
 #include "ghoti.io/compress/compress.h"
 #include "ghoti.io/compress/macros.h"
 #include "ghoti.io/compress/options.h"
+#include "ghoti.io/compress/registry.h"
 #include "ghoti.io/compress/rle.h"
 #include "ghoti.io/compress/stream.h"
+
+#include "fuzz_check.h"
 
 // Keep input modest: RLE can expand quickly.
 #define MAX_INPUT_SIZE (256 * 1024) // 256 KB
@@ -73,7 +76,9 @@ static void fuzz_decoder_streaming(const uint8_t * input, size_t input_size,
     gcomp_options_set_uint64(opts, "limits.max_memory_bytes", 16 * 1024 * 1024);
   }
 
-  status = gcomp_decoder_create(NULL, "rle", opts, &decoder);
+  status =
+      gcomp_decoder_create(gcomp_registry_default(), "rle", opts, &decoder);
+  fuzz_check_created(status);
   if (opts) {
     gcomp_options_destroy(opts);
   }
@@ -85,6 +90,7 @@ static void fuzz_decoder_streaming(const uint8_t * input, size_t input_size,
   size_t output_offset = 0;
   size_t chunk_size = 1;
 
+  int failed = 0;
   while (input_offset < input_size) {
     chunk_size = (chunk_size * 7 + 13) % 1024 + 1;
     size_t remaining = input_size - input_offset;
@@ -104,6 +110,7 @@ static void fuzz_decoder_streaming(const uint8_t * input, size_t input_size,
         .data = output + output_offset, .size = out_remaining, .used = 0};
 
     status = gcomp_decoder_update(decoder, &in_buf, &out_buf);
+    fuzz_check_data_status(status, &failed);
 
     input_offset += in_buf.used;
     output_offset += out_buf.used;
@@ -111,12 +118,17 @@ static void fuzz_decoder_streaming(const uint8_t * input, size_t input_size,
     if (status != GCOMP_OK && status != GCOMP_ERR_LIMIT) {
       break;
     }
+    // No progress: the stream has ended and left input over, or the output is
+    // full.
+    if (in_buf.used == 0 && out_buf.used == 0) {
+      break;
+    }
   }
 
   gcomp_buffer_t out_buf = {.data = output + output_offset,
       .size = OUTPUT_BUFFER_SIZE - output_offset,
       .used = 0};
-  gcomp_decoder_finish(decoder, &out_buf);
+  fuzz_check_data_status(gcomp_decoder_finish(decoder, &out_buf), &failed);
   gcomp_decoder_destroy(decoder);
 }
 
@@ -134,8 +146,8 @@ static void fuzz_decoder_buffer(const uint8_t * input, size_t input_size,
     gcomp_options_set_uint64(opts, "limits.max_memory_bytes", 16 * 1024 * 1024);
   }
 
-  gcomp_decode_buffer(
-      NULL, "rle", opts, input, input_size, output, output_size, &output_size);
+  fuzz_check_buffer_status(gcomp_decode_buffer(
+      NULL, "rle", opts, input, input_size, output, output_size, &output_size));
 
   if (opts) {
     gcomp_options_destroy(opts);

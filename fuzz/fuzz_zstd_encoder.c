@@ -35,8 +35,11 @@
 #include "ghoti.io/compress/compress.h"
 #include "ghoti.io/compress/macros.h"
 #include "ghoti.io/compress/options.h"
+#include "ghoti.io/compress/registry.h"
 #include "ghoti.io/compress/stream.h"
 #include "ghoti.io/compress/zstd.h"
+
+#include "fuzz_check.h"
 
 // Maximum input size to prevent excessive memory usage
 #define MAX_INPUT_SIZE (1024 * 1024) // 1 MB
@@ -104,7 +107,9 @@ static void fuzz_encoder_streaming(
     gcomp_options_set_uint64(opts, "limits.max_memory_bytes", 16 * 1024 * 1024);
   }
 
-  status = gcomp_encoder_create(NULL, "zstd", opts, &encoder);
+  status =
+      gcomp_encoder_create(gcomp_registry_default(), "zstd", opts, &encoder);
+  fuzz_check_created(status);
   if (opts) {
     gcomp_options_destroy(opts);
   }
@@ -142,6 +147,11 @@ static void fuzz_encoder_streaming(
     output_offset += out_buf.used;
 
     if (status != GCOMP_OK) {
+      break;
+    }
+    // No progress: the stream has ended and left input over, or the output is
+    // full.
+    if (in_buf.used == 0 && out_buf.used == 0) {
       break;
     }
   }

@@ -435,6 +435,12 @@ cleanly, or if the corpus changed during the replay. That is a regression
 check, not a search: it takes seconds, and it is what keeps an input that once
 found something found.
 
+A crash is not the only failure. The harnesses hold the library to two things
+more, through `fuzz/fuzz_check.h`: a codec must be created (one that returns
+quietly instead exercises nothing), and a decoder given bad data must not
+answer `GCOMP_ERR_INVALID_ARG` or `GCOMP_ERR_INTERNAL`, which blame the caller
+or the library for what is wrong with the input.
+
 A campaign is a search, and it needs a corpus that survives between runs to be
 worth starting. For thorough testing, run fuzzers for extended periods:
 

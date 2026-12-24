@@ -56,8 +56,11 @@
 #include "ghoti.io/compress/compress.h"
 #include "ghoti.io/compress/macros.h"
 #include "ghoti.io/compress/options.h"
+#include "ghoti.io/compress/registry.h"
 #include "ghoti.io/compress/stream.h"
 #include "ghoti.io/compress/zlib.h"
+
+#include "fuzz_check.h"
 
 // Maximum input size to prevent excessive memory usage
 #define MAX_INPUT_SIZE (256 * 1024) // 256 KB
@@ -246,7 +249,9 @@ static void fuzz_encoder_streaming(const uint8_t * input, size_t input_size,
   gcomp_options_t * opts =
       make_options(level, window_bits, strategy, dict, dict_len);
   gcomp_encoder_t * encoder = NULL;
-  gcomp_status_t status = gcomp_encoder_create(NULL, "zlib", opts, &encoder);
+  gcomp_status_t status =
+      gcomp_encoder_create(gcomp_registry_default(), "zlib", opts, &encoder);
+  fuzz_check_created(status);
   if (opts) {
     gcomp_options_destroy(opts);
   }

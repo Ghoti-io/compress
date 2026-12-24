@@ -26,7 +26,10 @@
 #include "ghoti.io/compress/compress.h"
 #include "ghoti.io/compress/macros.h"
 #include "ghoti.io/compress/options.h"
+#include "ghoti.io/compress/registry.h"
 #include "ghoti.io/compress/stream.h"
+
+#include "fuzz_check.h"
 
 // Maximum input size - keep small for fast fuzzing
 #define MAX_INPUT_SIZE (64 * 1024) // 64 KB
@@ -159,7 +162,9 @@ static int roundtrip_streaming(const uint8_t * input, size_t input_size,
   gcomp_options_set_int64(opts, "deflate.level", level);
 
   // Create encoder
-  status = gcomp_encoder_create(NULL, "deflate", opts, &encoder);
+  status =
+      gcomp_encoder_create(gcomp_registry_default(), "deflate", opts, &encoder);
+  fuzz_check_created(status);
   gcomp_options_destroy(opts);
   if (status != GCOMP_OK) {
     return 0;
@@ -191,6 +196,11 @@ static int roundtrip_streaming(const uint8_t * input, size_t input_size,
       gcomp_encoder_destroy(encoder);
       return 0;
     }
+    // No progress: the stream has ended and left input over, or the output is
+    // full.
+    if (in_buf.used == 0 && out_buf.used == 0) {
+      break;
+    }
   }
 
   // Finish encoding
@@ -206,7 +216,9 @@ static int roundtrip_streaming(const uint8_t * input, size_t input_size,
   }
 
   // Create decoder
-  status = gcomp_decoder_create(NULL, "deflate", NULL, &decoder);
+  status =
+      gcomp_decoder_create(gcomp_registry_default(), "deflate", NULL, &decoder);
+  fuzz_check_created(status);
   if (status != GCOMP_OK) {
     return 0;
   }
@@ -237,6 +249,11 @@ static int roundtrip_streaming(const uint8_t * input, size_t input_size,
       fprintf(stderr, "ROUNDTRIP BUG: streaming decode failed\n");
       gcomp_decoder_destroy(decoder);
       abort();
+    }
+    // No progress: the stream has ended and left input over, or the output is
+    // full.
+    if (in_buf.used == 0 && dec_out.used == 0) {
+      break;
     }
   }
 
