@@ -2548,6 +2548,42 @@ TEST(XzSyncFlush, WithThreadsItEndsTheBlockAndStillDecodes) {
   EXPECT_GE(blocks_of(z).size(), 3u) << "the flush ends a block under threads";
 }
 
+/** A block past the threaded cap is refused when it says so, not at its end. */
+TEST(XzThreads, ABlockClaimingTooMuchIsRefusedBeforeItIsBuffered) {
+  const Bytes data = mixed(1000);
+  gcomp_options_t * e = Opts({}, {{"xz.preset", 1}});
+  const Bytes good = encode(data, e).out;
+  gcomp_options_destroy(e);
+  // The stream header and the block header as written, then chunks that each
+  // claim 2 MiB from one byte, and no end.
+  const size_t data_at = 12 + ((size_t)good[12] + 1u) * 4u;
+  Bytes z(good.begin(), good.begin() + (ptrdiff_t)data_at);
+  for (int i = 0; i < 600; i++) {
+    const uint8_t chunk[] = {
+        (uint8_t)(i ? 0x9F : 0xFF), 0xFF, 0xFF, 0x00, 0x00};
+    z.insert(z.end(), chunk, chunk + sizeof(chunk));
+    if (i == 0) {
+      z.push_back(0x5D); // The properties byte of a reset chunk.
+    }
+    z.push_back(0x00);
+  }
+  gcomp_options_t * o = Opts(
+      {}, {{"threads.count", 4}, {"limits.max_memory_bytes", 0},
+              {"limits.max_output_bytes", 0},
+              {"limits.max_expansion_ratio", 0}});
+  gcomp_decoder_t * d = nullptr;
+  ASSERT_EQ(
+      gcomp_decoder_create(gcomp_registry_default(), "xz", o, &d), GCOMP_OK);
+  ASSERT_EQ(good[data_at - 4 - ((size_t)good[12] + 1u) * 4u + 5] & 0xC0, 0)
+      << "the block header must declare no sizes";
+  Bytes out(65536);
+  gcomp_buffer_t ib = {z.data(), z.size(), 0};
+  gcomp_buffer_t ob = {out.data(), out.size(), 0};
+  EXPECT_EQ(gcomp_decoder_update(d, &ib, &ob), GCOMP_ERR_LIMIT);
+  gcomp_decoder_destroy(d);
+  gcomp_options_destroy(o);
+}
+
 } // namespace
 
 int main(int argc, char ** argv) {
