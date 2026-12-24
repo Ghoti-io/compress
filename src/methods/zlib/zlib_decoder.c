@@ -116,6 +116,27 @@ gcomp_status_t zlib_decoder_init(gcomp_registry_t * registry,
         decoder, status, "failed to create inner deflate decoder");
   }
 
+  const void * dict = NULL;
+  size_t dict_len = 0;
+  if (options &&
+      gcomp_options_get_bytes(options, "zlib.dictionary", &dict, &dict_len) ==
+          GCOMP_OK &&
+      dict && dict_len > 0) {
+    state->dictionary_id = gcomp_adler32((const uint8_t *)dict, dict_len);
+    // Deflate reaches back no further than this.
+    const size_t keep = dict_len > 32768u ? 32768u : dict_len;
+    state->dictionary = gcomp_malloc(alloc, keep);
+    if (!state->dictionary) {
+      gcomp_decoder_destroy(state->inner_decoder);
+      gcomp_free(alloc, state);
+      return gcomp_decoder_set_error(decoder, GCOMP_ERR_MEMORY,
+          "failed to copy the preset dictionary");
+    }
+    memcpy(state->dictionary, (const uint8_t *)dict + (dict_len - keep), keep);
+    state->dictionary_len = keep;
+    gcomp_memory_track_alloc(&state->mem_tracker, keep);
+  }
+
   state->adler = GCOMP_ADLER32_INIT;
   state->stage = ZLIB_DEC_STAGE_HEADER;
   state->header_need = ZLIB_HEADER_SIZE;
@@ -132,6 +153,7 @@ void zlib_decoder_destroy(gcomp_decoder_t * decoder) {
   if (state->inner_decoder) {
     gcomp_decoder_destroy(state->inner_decoder);
   }
+  gcomp_free(alloc, state->dictionary);
   gcomp_free(alloc, state);
   decoder->method_state = NULL;
 }
@@ -182,12 +204,7 @@ static gcomp_status_t zlib_take_header(
     // that dictionary, so the caller has to supply the right one and we can
     // check that they did.  Without it there is nothing to do but say which
     // one is wanted - guessing would produce plausible wrong bytes.
-    const void * dict = NULL;
-    size_t dict_len = 0;
-    if (!decoder->options ||
-        gcomp_options_get_bytes(
-            decoder->options, "zlib.dictionary", &dict, &dict_len) != GCOMP_OK ||
-        !dict || dict_len == 0) {
+    if (!state->dictionary) {
       state->stage = ZLIB_DEC_STAGE_ERROR;
       return gcomp_decoder_set_error(decoder, GCOMP_ERR_UNSUPPORTED,
           "zlib stream needs preset dictionary 0x%08X (FDICT); supply it as "
@@ -195,7 +212,7 @@ static gcomp_status_t zlib_take_header(
           (unsigned)state->header.dict_id);
     }
 
-    uint32_t have = gcomp_adler32((const uint8_t *)dict, dict_len);
+    const uint32_t have = state->dictionary_id;
     if (have != state->header.dict_id) {
       state->stage = ZLIB_DEC_STAGE_ERROR;
       return gcomp_decoder_set_error(decoder, GCOMP_ERR_CORRUPT,
@@ -205,7 +222,7 @@ static gcomp_status_t zlib_take_header(
     }
 
     gcomp_status_t ds = gcomp_deflate_decoder_set_dictionary(
-        state->inner_decoder, dict, dict_len);
+        state->inner_decoder, state->dictionary, state->dictionary_len);
     if (ds != GCOMP_OK) {
       state->stage = ZLIB_DEC_STAGE_ERROR;
       return gcomp_decoder_set_error(decoder, ds,

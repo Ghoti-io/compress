@@ -193,6 +193,12 @@ typedef struct {
 
   uint32_t adler; ///< Running Adler-32 of the decompressed output.
 
+  // zlib.dictionary, copied at create: the header that asks for it arrives
+  // later, and the caller's options need not last that long.
+  uint8_t * dictionary;    ///< Its last window's worth, or NULL.
+  size_t dictionary_len;   ///< Bytes held.
+  uint32_t dictionary_id;  ///< Adler-32 of the whole of it.
+
   zlib_decoder_stage_t stage;
 
   /// Header bytes seen so far; up to two, or six when FDICT is set.

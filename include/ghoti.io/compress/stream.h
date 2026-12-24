@@ -94,7 +94,9 @@ typedef gcomp_status_t (*gcomp_write_cb)(
  *
  * @param registry The registry to use
  * @param method_name The name of the compression method (e.g., "zstd")
- * @param options Configuration options (can be NULL for defaults)
+ * @param options Configuration options (can be NULL for defaults). What is
+ *                needed from them is copied: they may be changed or destroyed
+ *                once this returns.
  * @param encoder_out Output parameter for the created encoder
  * @return Status code
  */
@@ -109,7 +111,9 @@ GCOMP_API gcomp_status_t gcomp_encoder_create(gcomp_registry_t * registry,
  *
  * @param registry The registry to use
  * @param method_name The name of the compression method (e.g., "gzip")
- * @param options Configuration options (can be NULL for defaults)
+ * @param options Configuration options (can be NULL for defaults). What is
+ *                needed from them is copied: they may be changed or destroyed
+ *                once this returns.
  * @param decoder_out Output parameter for the created decoder
  * @return Status code
  */

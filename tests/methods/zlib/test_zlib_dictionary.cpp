@@ -620,6 +620,38 @@ TEST(ZlibDictionary, NoDictionaryIsUnchanged) {
   EXPECT_EQ(info.header_size, 2u);
 }
 
+// The header asking for the dictionary arrives after create, by which time the
+// caller may have destroyed the options it was given in.
+TEST(ZlibDictionary, OptionsNeedNotOutliveCreate) {
+  const std::vector<uint8_t> dict(40000, 'd');
+  const std::vector<uint8_t> data(3000, 'd');
+  gcomp_options_t * o = nullptr;
+  ASSERT_EQ(gcomp_options_create(&o), GCOMP_OK);
+  ASSERT_EQ(gcomp_options_set_bytes(
+                o, "zlib.dictionary", dict.data(), dict.size()),
+      GCOMP_OK);
+  std::vector<uint8_t> stream(4096), out(data.size() + 16);
+  size_t zn = 0;
+  ASSERT_EQ(gcomp_encode_buffer(nullptr, "zlib", o, data.data(), data.size(),
+                stream.data(), stream.size(), &zn),
+      GCOMP_OK);
+  gcomp_decoder_t * d = nullptr;
+  ASSERT_EQ(
+      gcomp_decoder_create(gcomp_registry_default(), "zlib", o, &d), GCOMP_OK);
+  gcomp_options_destroy(o);
+
+  for (int round = 0; round < 2; round++) {
+    gcomp_buffer_t in = {stream.data(), zn, 0};
+    gcomp_buffer_t ob = {out.data(), out.size(), 0};
+    ASSERT_EQ(gcomp_decoder_update(d, &in, &ob), GCOMP_OK) << round;
+    ASSERT_EQ(gcomp_decoder_finish(d, &ob), GCOMP_OK) << round;
+    ASSERT_EQ(ob.used, data.size());
+    EXPECT_EQ(std::memcmp(out.data(), data.data(), ob.used), 0);
+    ASSERT_EQ(gcomp_decoder_reset(d), GCOMP_OK);
+  }
+  gcomp_decoder_destroy(d);
+}
+
 } // namespace
 
 int main(int argc, char ** argv) {
