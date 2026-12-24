@@ -25,7 +25,7 @@ ZIP writes an end mark (an escape from every context). 7z does not allow one and
 |---|---|---|---|
 | `<m>.order` | uint64 | 6 / 8 | Bytes of context. |
 | `<m>.memory_size` | uint64 | 16 MiB | From 2 KiB; to 4 GiB - 37 (`ppmd7`), 256 MiB (`ppmd8`). ZIP can record whole MiB only. |
-| `ppmd7.uncompressed_size` | uint64 | unknown | Where the decoder stops. Unknown (`UINT64_MAX`) stops at the end mark. |
+| `ppmd7.uncompressed_size` | uint64 | unknown | Where the decoder stops, for a stream written without an end mark: with a size set, one that has a mark is refused. Unknown (`UINT64_MAX`) stops at the mark. |
 | `ppmd7.end_mark` | bool | true | Whether the encoder writes an end mark; false for 7z. |
 | `ppmd8.cut_off` | bool | false | ZIP's restoration method: 0 is false, 1 is true. Method 2 is not supported, here or in 7-Zip. |
 | `limits.max_*` | | | Output (default 512 MiB), memory (the decoder's model), expansion ratio (default 2900). |
