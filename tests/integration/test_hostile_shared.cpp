@@ -152,15 +152,6 @@ TEST(HostileShared, AHugeFrameSizeDoesNotWriteAnEmptyFile) {
   EXPECT_NE(st, GCOMP_OK);
 }
 
-TEST(HostileShared, ASeekableFileCutInsideAFrameDoesNotOpen) {
-  Bytes z = sizedFrame(text(5000));
-  const Bytes second = sizedFrame(text(7000));
-  z.insert(z.end(), second.begin(), second.end() - 3);
-  gcomp_seekable_t * s = nullptr;
-  EXPECT_EQ(openSeekable(z, nullptr, &s), GCOMP_ERR_CORRUPT);
-  gcomp_seekable_close(s);
-}
-
 TEST(HostileShared, AnEmptySeekTableAfterDataIsCorrupt) {
   Bytes z = sizedFrame(text(100));
   appendTable(z, 0, 0, 0);

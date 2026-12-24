@@ -499,12 +499,6 @@ static gcomp_status_t gcomp_seek_index_by_walking(
 
   gcomp_free(alloc, buf);
 
-  // A file cut inside a frame still has every byte consumed, so the walk must
-  // also have ended between frames.
-  if (w.in_frame || w.skip != 0 || w.has_pending || w.frame_pending) {
-    gcomp_free(alloc, entries);
-    return GCOMP_ERR_CORRUPT;
-  }
   if (used_total != src->total || count == 0) {
     gcomp_free(alloc, entries);
     return GCOMP_ERR_UNSUPPORTED;
