@@ -103,6 +103,48 @@ TEST_F(LzwEncoderTest, TiffEncodeDecodeShort) {
   encode_then_decode(reg_, "tiff", data, sizeof(data) - 1);
 }
 
+// A flush ends the pending string, and the decoder may widen on reading it, so
+// the CLEAR that follows has to be written at the decoder's width. Flushing at
+// every length walks the pending string across each width boundary.
+TEST_F(LzwEncoderTest, AFlushAtAnyLengthLeavesAReadableStream) {
+  std::vector<uint8_t> data(1400);
+  uint32_t x = 12345;
+  for (auto & b : data) {
+    x = x * 1103515245u + 12345u;
+    b = (uint8_t)(x >> 16);
+  }
+  for (const char * format : {"gif", "tiff"}) {
+    gcomp_options_t * opts = nullptr;
+    gcomp_options_create(&opts);
+    gcomp_options_set_string(opts, "lzw.format", format);
+    size_t failures = 0;
+    for (size_t cut = 1; cut < data.size(); ++cut) {
+      gcomp_encoder_t * enc = nullptr;
+      ASSERT_EQ(gcomp_encoder_create(reg_, "lzw", opts, &enc), GCOMP_OK);
+      std::vector<uint8_t> z(data.size() * 2 + 128);
+      gcomp_buffer_t in = {data.data(), cut, 0};
+      gcomp_buffer_t out = {z.data(), z.size(), 0};
+      ASSERT_EQ(gcomp_encoder_update(enc, &in, &out), GCOMP_OK);
+      ASSERT_EQ(gcomp_encoder_flush(enc, &out, GCOMP_FLUSH_SYNC), GCOMP_OK);
+      in = {data.data() + cut, data.size() - cut, 0};
+      ASSERT_EQ(gcomp_encoder_update(enc, &in, &out), GCOMP_OK);
+      ASSERT_EQ(gcomp_encoder_finish(enc, &out), GCOMP_OK);
+      gcomp_encoder_destroy(enc);
+
+      std::vector<uint8_t> back(data.size() + 64);
+      size_t n = 0;
+      gcomp_status_t s = gcomp_decode_buffer(reg_, "lzw", opts, z.data(),
+          out.used, back.data(), back.size(), &n);
+      back.resize(n);
+      if (s != GCOMP_OK || back != data) {
+        ++failures;
+      }
+    }
+    EXPECT_EQ(failures, 0u) << format;
+    gcomp_options_destroy(opts);
+  }
+}
+
 TEST_F(LzwEncoderTest, InvalidArgNullRegistry) {
   gcomp_options_t * opts = nullptr;
   gcomp_options_create(&opts);
