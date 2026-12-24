@@ -115,6 +115,25 @@ gcomp_status_t decode_threads(const std::vector<uint8_t> & s, uint64_t threads,
   return st;
 }
 
+/// Decode with @p set applied to the options, at one thread count.
+template <typename F>
+gcomp_status_t decode_with(const std::vector<uint8_t> & s, uint64_t threads,
+    std::vector<uint8_t> & out, size_t capacity, F set) {
+  gcomp_options_t * o = nullptr;
+  EXPECT_EQ(gcomp_options_create(&o), GCOMP_OK);
+  if (threads > 1) {
+    EXPECT_EQ(gcomp_options_set_uint64(o, "threads.count", threads), GCOMP_OK);
+  }
+  set(o);
+  out.assign(capacity, 0);
+  size_t produced = 0;
+  const gcomp_status_t st = gcomp_decode_buffer(
+      nullptr, "lz4", o, s.data(), s.size(), out.data(), out.size(), &produced);
+  gcomp_options_destroy(o);
+  out.resize(st == GCOMP_OK ? produced : 0);
+  return st;
+}
+
 const uint64_t k_thread_counts[] = {2, 3, 4, 12};
 
 } // namespace
@@ -286,43 +305,111 @@ TEST(Lz4ParallelDecode, TheOutputLimitIsEnforced) {
 }
 
 /**
- * @brief A tight memory limit slows the decode down; it does not fail it.
+ * @brief A memory limit means the same at every thread count.
  *
- * `limits.max_memory_bytes` caps how many jobs may be in flight. Returning
- * GCOMP_ERR_LIMIT for a stream that decodes fine at one thread would make
- * `threads.count` a correctness setting rather than a speed one, which is the
- * thing this whole path must not become.
+ * `limits.max_memory_bytes` caps how many jobs may be in flight. A budget too
+ * small to run several is the ordinary decoder's to judge: it may refuse the
+ * stream, and then every thread count refuses it. Accepting with threads what
+ * one thread refuses would make `threads.count` a way round the limit.
  */
-TEST(Lz4ParallelDecode, ATightMemoryLimitStillDecodes) {
+TEST(Lz4ParallelDecode, AMemoryLimitMeansTheSameAtEveryThreadCount) {
   const std::vector<uint8_t> in = make_data(1u << 21, 8080, 2);
   const std::vector<uint8_t> s = encode(in, {true, true, true, 65536, 0});
+  bool refused = false, decoded = false;
 
-  // Less than one job buffer, exactly one, and a couple.
-  for (uint64_t limit : {(uint64_t)1024, (uint64_t)65536, (uint64_t)200000}) {
+  // Less than one block buffer, one, a few, and plenty.
+  for (uint64_t limit : {(uint64_t)1024, (uint64_t)65536, (uint64_t)200000,
+           (uint64_t)1 << 20}) {
+    const auto set = [limit](gcomp_options_t * o) {
+      EXPECT_EQ(gcomp_options_set_uint64(o, "limits.max_memory_bytes", limit),
+          GCOMP_OK);
+      EXPECT_EQ(gcomp_options_set_uint64(o, "limits.max_expansion_ratio", 0),
+          GCOMP_OK);
+    };
+    std::vector<uint8_t> ref;
+    const gcomp_status_t ref_status =
+        decode_with(s, 1, ref, in.size() + 1024, set);
+    (ref_status == GCOMP_OK ? decoded : refused) = true;
     for (uint64_t t : {(uint64_t)4, (uint64_t)12}) {
-      gcomp_options_t * o = nullptr;
-      ASSERT_EQ(gcomp_options_create(&o), GCOMP_OK);
-      ASSERT_EQ(gcomp_options_set_uint64(o, "threads.count", t), GCOMP_OK);
-      ASSERT_EQ(gcomp_options_set_uint64(o, "limits.max_memory_bytes", limit),
-          GCOMP_OK);
-      ASSERT_EQ(gcomp_options_set_uint64(o, "limits.max_expansion_ratio", 0),
-          GCOMP_OK);
-      std::vector<uint8_t> out(in.size() + 1024);
-      size_t produced = 0;
-      EXPECT_EQ(gcomp_decode_buffer(nullptr, "lz4", o, s.data(), s.size(),
-                    out.data(), out.size(), &produced),
-          GCOMP_OK)
-          << "memory limit " << limit << " threads " << t
-          << ": a memory limit refused a stream that decodes at one thread";
-      EXPECT_EQ(produced, in.size()) << "memory limit " << limit;
-      if (produced == in.size()) {
-        EXPECT_EQ(std::memcmp(out.data(), in.data(), in.size()), 0)
-            << "memory limit " << limit << " threads " << t;
-      }
-      gcomp_options_destroy(o);
+      std::vector<uint8_t> out;
+      EXPECT_EQ(decode_with(s, t, out, in.size() + 1024, set), ref_status)
+          << "memory limit " << limit << " threads " << t;
+      EXPECT_TRUE(out == ref) << "memory limit " << limit << " threads " << t;
+    }
+  }
+  EXPECT_TRUE(refused);
+  EXPECT_TRUE(decoded);
+}
+
+void set_concat(gcomp_options_t * o) {
+  EXPECT_EQ(gcomp_options_set_bool(o, "lz4.concat", 1), GCOMP_OK);
+}
+
+/// Two frames of several blocks each.
+std::vector<uint8_t> two_frames(std::vector<uint8_t> & first_plain,
+    std::vector<uint8_t> & second) {
+  first_plain = make_data(200000, 3, 2);
+  const FrameOpts e = {false, false, true, 65536, 0};
+  std::vector<uint8_t> s = encode(first_plain, e);
+  second = encode(make_data(200000, 4, 2), e);
+  return s;
+}
+
+/// A stream cut off inside its second frame is truncated, not finished.
+TEST(Lz4ParallelDecode, ATruncatedLaterFrameIsNotAccepted) {
+  std::vector<uint8_t> plain, second;
+  const std::vector<uint8_t> first = two_frames(plain, second);
+  // After the header, inside a block, and just short of the EndMark.
+  for (size_t keep : {(size_t)7, second.size() / 2, second.size() - 4}) {
+    std::vector<uint8_t> s = first;
+    s.insert(s.end(), second.begin(), second.begin() + (ptrdiff_t)keep);
+    for (uint64_t t : {1u, 2u, 4u}) {
+      std::vector<uint8_t> out;
+      EXPECT_EQ(decode_with(s, t, out, 600000, set_concat), GCOMP_ERR_CORRUPT)
+          << "kept " << keep << " threads " << t;
     }
   }
 }
+
+/// Without lz4.concat only the first frame is decoded, at any thread count.
+TEST(Lz4ParallelDecode, ThreadsDoNotTurnOnConcatenation) {
+  std::vector<uint8_t> plain, second;
+  std::vector<uint8_t> s = two_frames(plain, second);
+  s.insert(s.end(), second.begin(), second.end());
+  for (uint64_t t : {1u, 2u, 4u}) {
+    std::vector<uint8_t> out;
+    ASSERT_EQ(decode_with(s, t, out, 600000, [](gcomp_options_t *) {}),
+        GCOMP_OK)
+        << "threads " << t;
+    EXPECT_TRUE(out == plain) << "threads " << t << " size " << out.size();
+  }
+}
+
+TEST(Lz4ParallelDecode, TheBlockLimitIsEnforced) {
+  const std::vector<uint8_t> s =
+      encode(make_data(300000, 5, 2), {false, false, true, 262144, 0});
+  for (uint64_t t : {1u, 2u, 4u}) {
+    std::vector<uint8_t> out;
+    EXPECT_EQ(decode_with(s, t, out, 400000,
+                  [](gcomp_options_t * o) {
+                    EXPECT_EQ(gcomp_options_set_uint64(
+                                  o, "limits.max_block_bytes", 65536),
+                        GCOMP_OK);
+                  }),
+        GCOMP_ERR_LIMIT)
+        << "threads " << t;
+  }
+}
+
+/// Every block is there but the EndMark is not, and the output does not fit.
+TEST(Lz4ParallelDecode, PendingOutputIsNotReportedAsSuccess) {
+  std::vector<uint8_t> s =
+      encode(make_data(50000, 6, 2), {false, false, true, 65536, 0});
+  s.resize(s.size() - 4);
+  std::vector<uint8_t> out;
+  EXPECT_NE(decode_with(s, 1, out, 100, [](gcomp_options_t *) {}), GCOMP_OK);
+}
+
 
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);

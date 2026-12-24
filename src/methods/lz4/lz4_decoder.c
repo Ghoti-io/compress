@@ -1010,9 +1010,10 @@ gcomp_status_t lz4_decoder_finish(
 
   lz4_decoder_state_t * state = (lz4_decoder_state_t *)decoder->method_state;
 
-  // Drain any pending output
+  // Drain any pending output. While some is left the stream has not been
+  // judged: OK here would tell the caller it has all of the data.
   if (!lz4_drain_output(state, output)) {
-    return GCOMP_OK;
+    return GCOMP_ERR_LIMIT;
   }
 
   if (state->stage == LZ4_DEC_STAGE_DONE) {
@@ -1097,6 +1098,7 @@ gcomp_status_t lz4_decoder_reset(gcomp_decoder_t * decoder) {
 
   // Memory tracker reflects retained allocations
   state->mem_tracker.current_bytes = sizeof(lz4_decoder_state_t);
+  state->mem_tracker.current_bytes += state->dictionary_size;
   if (state->block_buffer) {
     state->mem_tracker.current_bytes += state->block_buffer_size;
   }

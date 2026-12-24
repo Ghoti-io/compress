@@ -491,11 +491,13 @@ gcomp_status_t lz4_block_decompress(const uint8_t * input, size_t input_len,
       }
     }
 
-    // Check bounds
-    if (src + lit_len > src_end) {
+    // Check bounds. The length is compared with the room left, never added to
+    // a pointer: it comes from the data, and on a 32-bit target a large one
+    // wraps the address and passes.
+    if (lit_len > (size_t)(src_end - src)) {
       return GCOMP_ERR_CORRUPT;
     }
-    if (dst + lit_len > dst_end) {
+    if (lit_len > (size_t)(dst_end - dst)) {
       return GCOMP_ERR_LIMIT;
     }
 
@@ -567,7 +569,7 @@ gcomp_status_t lz4_block_decompress(const uint8_t * input, size_t input_len,
     const uint8_t * match_src = dst - offset;
 
     // Check output bounds
-    if (dst + match_len > dst_end) {
+    if (match_len > (size_t)(dst_end - dst)) {
       return GCOMP_ERR_LIMIT;
     }
 

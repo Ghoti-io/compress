@@ -45,9 +45,11 @@
  * ## What it must not change
  *
  * The bytes, and every check the ordinary path makes: block checksums, the
- * content checksum, the declared content size, and the output limits. Threads
- * are a speed setting. An option that quietly relaxes a check when it is
- * turned up is not one anybody can use.
+ * content checksum, the declared content size, and every limit. Threads are a
+ * speed setting. An option that quietly relaxes a check when it is turned up
+ * is not one anybody can use. Whatever this path cannot hold to exactly - a
+ * stream cut short, a frame outside the limits, a dictionary, more frames than
+ * lz4.concat allows - it declines, and the ordinary decoder answers.
  */
 
 #include <ghoti.io/compress/macros.h>
@@ -251,9 +253,12 @@ static gcomp_status_t lz4_collect_events(const gcomp_allocator_t * alloc,
     }
   }
 
-  // A stream that does not account for all of its bytes is one this path must
-  // not guess about: the ordinary decoder will report it properly.
-  if (used_total != size) {
+  // A stream that does not account for all of its bytes, or that stops inside a
+  // frame or a skippable payload, is one this path must not guess about: the
+  // ordinary decoder will report it properly. A truncated frame still consumes
+  // every byte it has, so the count alone does not tell.
+  if (used_total != size || w.in_frame || w.skip != 0 || w.has_pending ||
+      w.frame_pending) {
     gcomp_free(alloc, all);
     return GCOMP_ERR_UNSUPPORTED;
   }
@@ -286,6 +291,29 @@ gcomp_status_t lz4_decode_parallel(gcomp_registry_t * registry,
       gcomp_limits_read_output_max(options, GCOMP_DEFAULT_MAX_OUTPUT_BYTES);
   const uint64_t max_ratio = gcomp_limits_read_expansion_ratio_max(
       options, GCOMP_LZ4_MAX_EXPANSION_RATIO);
+
+  int concat = LZ4_DEFAULT_CONCAT;
+  uint64_t max_block_limit = LZ4_DEFAULT_BLOCK_SIZE;
+  const void * dictionary = NULL;
+  size_t dictionary_size = 0;
+  if (options) {
+    int value = 0;
+    if (gcomp_options_get_bool(options, "lz4.concat", &value) == GCOMP_OK) {
+      concat = value;
+    }
+    uint64_t limit = 0;
+    if (gcomp_options_get_uint64(options, "limits.max_block_bytes", &limit) ==
+        GCOMP_OK) {
+      max_block_limit = limit;
+    }
+    // Declined whatever the frames say: a frame need not name the dictionary
+    // it was compressed against.
+    if (gcomp_options_get_bytes(options, "lz4.dictionary", &dictionary,
+            &dictionary_size) == GCOMP_OK &&
+        dictionary_size > 0) {
+      return GCOMP_ERR_UNSUPPORTED;
+    }
+  }
 
   const uint8_t * in = (const uint8_t *)input;
   gcomp_walk_event_t * ev = NULL;
@@ -320,6 +348,7 @@ gcomp_status_t lz4_decode_parallel(gcomp_registry_t * registry,
   // a job buffer has to hold and therefore what bounds how many may be in
   // flight.
   uint64_t max_block = 0;
+  size_t block_at = 0;
   for (size_t k = 0; k < n_ev; k++) {
     if (ev[k].kind != GCOMP_WALK_FRAME) {
       continue;
@@ -337,8 +366,23 @@ gcomp_status_t lz4_decode_parallel(gcomp_registry_t * registry,
     if (b > max_block) {
       max_block = b;
     }
+
+    // Without lz4.concat the ordinary decoder stops after the first frame.
+    if (!concat && k + 1 < n_ev) {
+      gcomp_free(alloc, ev);
+      return GCOMP_ERR_UNSUPPORTED;
+    }
+    // A block larger than the frame says it may be is corrupt, and the
+    // ordinary decoder says so.
+    for (; block_at < k; block_at++) {
+      if (ev[block_at].kind == GCOMP_WALK_BLOCK && ev[block_at].payload_size > b) {
+        gcomp_free(alloc, ev);
+        return GCOMP_ERR_UNSUPPORTED;
+      }
+    }
   }
-  if (max_block == 0) {
+  if (max_block == 0 ||
+      (max_block_limit != 0 && max_block > max_block_limit)) {
     gcomp_free(alloc, ev);
     return GCOMP_ERR_UNSUPPORTED;
   }
@@ -349,16 +393,20 @@ gcomp_status_t lz4_decode_parallel(gcomp_registry_t * registry,
   cfg.num_threads = (uint32_t)(threads > 64 ? 64 : threads);
   cfg.max_in_flight = cfg.num_threads * 2u;
 
-  // limits.max_memory_bytes caps how many jobs may be in flight rather than
-  // failing the decode. Fewer threads is a slower answer; GCOMP_ERR_LIMIT on a
-  // stream that decodes fine single-threaded would make threads.count a
-  // correctness setting, which is the thing this must not become.
+  // limits.max_memory_bytes caps how many jobs may be in flight. A budget too
+  // small for two is left to the ordinary decoder, which holds it exactly:
+  // threads.count must not decide what a stream is allowed to cost.
   const uint64_t max_memory =
       gcomp_limits_read_memory_max(options, GCOMP_DEFAULT_MAX_MEMORY_BYTES);
   if (max_memory != 0) {
-    uint64_t affordable = max_memory / max_block;
-    if (affordable < 1) {
-      affordable = 1; // One job at a time is still correct, just not parallel.
+    const uint64_t events_cost = (uint64_t)n_ev * sizeof(*ev);
+    const uint64_t job_cost =
+        max_block + LZ4_DECODE_SLACK + sizeof(lz4_decode_job_t);
+    const uint64_t affordable =
+        max_memory > events_cost ? (max_memory - events_cost) / job_cost : 0;
+    if (affordable < 2) {
+      gcomp_free(alloc, ev);
+      return GCOMP_ERR_UNSUPPORTED;
     }
     if (affordable < cfg.max_in_flight) {
       cfg.max_in_flight = (uint32_t)affordable;
@@ -382,6 +430,8 @@ gcomp_status_t lz4_decode_parallel(gcomp_registry_t * registry,
   // checksum and declared size checkable exactly where the ordinary decoder
   // checks them.
   size_t i = 0;
+  size_t next_block = 0;     // First event not yet claimed by a frame.
+  uint64_t block_input = 0;  // Block bytes so far, for the expansion ratio.
   while (i < n_ev && result == GCOMP_OK) {
     if (ev[i].kind != GCOMP_WALK_FRAME) {
       i++; // Skippable frames carry nothing to decode.
@@ -403,17 +453,16 @@ gcomp_status_t lz4_decode_parallel(gcomp_registry_t * registry,
     gcomp_xxhash32_reset(&content_hash, 0);
     const size_t frame_output_start = produced;
 
-    // The blocks of this frame are the events before it that lie inside it.
+    // The blocks of this frame are the block events since the last frame's.
     // The walker emits a block when it completes, so they all precede the
-    // frame event and follow the previous frame's.
+    // frame event and follow the previous frame's. Looking only there keeps a
+    // stream of many small frames from costing the square of its length.
     size_t first = 0;
     size_t count = 0;
-    for (size_t j = 0; j < i; j++) {
-      if (ev[j].kind == GCOMP_WALK_BLOCK &&
-          ev[j].offset >= frame.offset &&
-          ev[j].offset + ev[j].size <= frame.offset + frame.size) {
+    for (; next_block < i; next_block++) {
+      if (ev[next_block].kind == GCOMP_WALK_BLOCK) {
         if (count == 0) {
-          first = j;
+          first = next_block;
         }
         count++;
       }
@@ -509,6 +558,14 @@ gcomp_status_t lz4_decode_parallel(gcomp_registry_t * registry,
           gcomp_xxhash32_update(&content_hash, out + produced, job->out_size);
         }
         produced += job->out_size;
+        // As the ordinary decoder counts it: all block bytes against all
+        // output, after each block.
+        block_input += job->payload_size;
+        if (max_ratio != 0 &&
+            gcomp_limits_check_expansion_ratio(block_input, produced,
+                max_ratio) != GCOMP_OK) {
+          result = GCOMP_ERR_LIMIT;
+        }
       }
       gcomp_free(alloc, job->out);
       gcomp_free(alloc, job);
@@ -531,13 +588,6 @@ gcomp_status_t lz4_decode_parallel(gcomp_registry_t * registry,
           gcomp_read_le32(in + frame.offset + frame.size - 4u);
       if (gcomp_xxhash32_finalize(&content_hash) != expected) {
         result = GCOMP_ERR_CORRUPT;
-        break;
-      }
-    }
-    if (max_ratio != 0 && frame.size > 0) {
-      if (gcomp_limits_check_expansion_ratio(
-              frame.size, frame_output, max_ratio) != GCOMP_OK) {
-        result = GCOMP_ERR_LIMIT;
         break;
       }
     }

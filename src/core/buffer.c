@@ -193,6 +193,16 @@ gcomp_status_t gcomp_decode_buffer(gcomp_registry_t * registry,
     }
   }
 
+  // Create decoder
+  // The decoder is made first so that the options are checked the same way
+  // whichever path decodes.
+  gcomp_decoder_t * decoder = NULL;
+  gcomp_status_t status =
+      gcomp_decoder_create(registry, method_name, options, &decoder);
+  if (status != GCOMP_OK) {
+    return status;
+  }
+
   // Decoding with threads, when the method offers it and the stream allows it.
   //
   // Asked first because the whole input is in hand here, which is what makes
@@ -218,20 +228,13 @@ gcomp_status_t gcomp_decode_buffer(gcomp_registry_t * registry,
             input_data, input_size, output_data, output_capacity,
             output_size_out);
         if (p != GCOMP_ERR_UNSUPPORTED) {
+          gcomp_decoder_destroy(decoder);
           return p;
         }
         // Declined: fall through and decode it the ordinary way.
         *output_size_out = 0;
       }
     }
-  }
-
-  // Create decoder
-  gcomp_decoder_t * decoder = NULL;
-  gcomp_status_t status =
-      gcomp_decoder_create(registry, method_name, options, &decoder);
-  if (status != GCOMP_OK) {
-    return status;
   }
 
   // Initialize output size
