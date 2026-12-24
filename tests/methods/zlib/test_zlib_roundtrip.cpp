@@ -431,6 +431,42 @@ TEST_F(ZlibRoundTripTest, TheOverheadIsSixBytesOverRawDeflate) {
 
 } // namespace
 
+// Bytes after the stream must not disturb its trailer, however slowly the
+// output is taken.
+TEST(ZlibTrailingBytes, TheTrailerIsStillFound) {
+  for (size_t len : {1u, 40u, 300u}) {
+    std::vector<uint8_t> plain(len, 'q');
+    std::vector<uint8_t> packed(len + 64);
+    size_t n = 0;
+    ASSERT_EQ(gcomp_encode_buffer(nullptr, "zlib", nullptr, plain.data(), len,
+                  packed.data(), packed.size(), &n),
+        GCOMP_OK);
+    packed.resize(n);
+    packed.insert(packed.end(), 24, 0x5A);
+    for (size_t step : {1u, 7u}) {
+      gcomp_decoder_t * d = nullptr;
+      ASSERT_EQ(gcomp_decoder_create(
+                    gcomp_registry_default(), "zlib", nullptr, &d),
+          GCOMP_OK);
+      std::vector<uint8_t> back(len + 64);
+      gcomp_buffer_t in = {packed.data(), packed.size(), 0};
+      size_t got = 0;
+      for (int turn = 0; turn < 2000 && got < back.size(); turn++) {
+        gcomp_buffer_t out = {back.data() + got,
+            std::min(step, back.size() - got), 0};
+        ASSERT_EQ(gcomp_decoder_update(d, &in, &out), GCOMP_OK)
+            << "len " << len << " step " << step;
+        got += out.used;
+      }
+      gcomp_buffer_t out = {back.data() + got, back.size() - got, 0};
+      EXPECT_EQ(gcomp_decoder_finish(d, &out), GCOMP_OK)
+          << "len " << len << " step " << step;
+      EXPECT_EQ(got + out.used, len);
+      gcomp_decoder_destroy(d);
+    }
+  }
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

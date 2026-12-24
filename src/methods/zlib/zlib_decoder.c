@@ -243,7 +243,12 @@ static void zlib_take_readahead(zlib_decoder_state_t * state) {
   state->trailer_pos = 0;
   uint32_t held =
       gcomp_deflate_decoder_get_unconsumed_bytes(state->inner_decoder);
-  if (held > 0 && held <= ZLIB_TRAILER_SIZE) {
+  // More than a trailer is held when bytes follow the stream; the trailer is
+  // the first four.
+  if (held > ZLIB_TRAILER_SIZE) {
+    held = ZLIB_TRAILER_SIZE;
+  }
+  if (held > 0) {
     gcomp_deflate_decoder_get_unconsumed_data(
         state->inner_decoder, state->trailer_buf, held);
     state->trailer_pos = held;
