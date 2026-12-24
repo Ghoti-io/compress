@@ -247,6 +247,10 @@ typedef struct lzma_enc_s {
   /* the optimal parser */
   int optimal;
   unsigned bt_depth;
+  /* The newest node entered into the tree on fewer bytes than it can be
+   * compared on later, and so possibly misordered against what is older. */
+  int bt_cut;
+  uint32_t bt_cut_at;
   uint16_t prob_price[ENC_PRICE_ENTRIES];
   int price_dirty;
   unsigned price_age;
@@ -1062,6 +1066,12 @@ static void opt_lit_rep(lzma_enc_t * e, size_t idx, size_t position,
  * where a chunk ends, and it only clamps what is reported. A tree built
  * against the shorter limit would be ordered on fewer bytes than the data has.
  *
+ * The walk starts each comparison at the bytes its two neighbors are known to
+ * share with idx, which holds only in a tree that is ordered. A position
+ * entered where the data ended (at a flush) and matched to that end takes over
+ * the other node's children without knowing how they sort past it. Candidates
+ * older than the newest such node are compared from their first byte.
+ *
  * Returns the number of pairs: strictly rising lengths, each at the distance
  * the walk found it. */
 static unsigned bt_step(lzma_enc_t * e, size_t idx, unsigned lim, unsigned avail,
@@ -1085,6 +1095,16 @@ static unsigned bt_step(lzma_enc_t * e, size_t idx, unsigned lim, unsigned avail
   uint32_t reach = e->dict_size < mask ? e->dict_size : mask;
   if (hist < reach) {
     reach = (uint32_t)hist;
+  }
+
+  /* The farthest candidate whose place in the tree can be relied on. */
+  uint32_t trust = UINT32_MAX;
+  if (e->bt_cut) {
+    trust = cur - e->bt_cut_at;
+    if (trust > e->dict_size) {
+      e->bt_cut = 0; /* everything in reach is newer */
+      trust = UINT32_MAX;
+    }
   }
 
   /* The tables are far larger than the cache and the walk below is a chain of
@@ -1144,7 +1164,7 @@ static unsigned bt_step(lzma_enc_t * e, size_t idx, unsigned lim, unsigned avail
     }
     pair = son + 2u * ((cand - 1u) & mask);
     pb = p - d;
-    len = len0 < len1 ? len0 : len1;
+    len = d > trust ? 0u : len0 < len1 ? len0 : len1;
     if (pb[len] == p[len]) {
       len += match_len(p + len + 1, pb + len + 1, lim - len - 1u) + 1u;
       if (pairs && len > best) {
@@ -1157,6 +1177,10 @@ static unsigned bt_step(lzma_enc_t * e, size_t idx, unsigned lim, unsigned avail
         }
       }
       if (len >= lim) {
+        if (lim < LZMA_MATCH_MAX) {
+          e->bt_cut = 1;
+          e->bt_cut_at = cur;
+        }
         *ptr1 = pair[0];
         *ptr0 = pair[1];
         break;
@@ -1488,6 +1512,7 @@ static void enc_tables_clear(lzma_enc_t * e) {
   memset(e->head3, 0, 65536u * sizeof(uint32_t));
   memset(e->head2, 0, 65536u * sizeof(uint32_t));
   e->ins = 0;
+  e->bt_cut = 0;
 }
 
 static void enc_stream_reset(lzma_enc_t * e) {

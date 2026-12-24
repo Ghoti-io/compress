@@ -633,6 +633,40 @@ TEST_F(LzmaEncoderTest, ASyncFlushLeavesEveryByteDecodableAtEachPoint) {
   gcomp_encoder_destroy(enc);
 }
 
+/// Many short pieces, each followed by a flush. A position entered while the
+/// window ends just past it used to leave the match tree misordered, and a
+/// later match came out longer than the bytes agreed.
+TEST_F(LzmaEncoderTest, ManySyncFlushesStillRoundTrip) {
+  Bytes data = noise(60000, 5);
+  for (auto & b : data) {
+    b = (uint8_t)('a' + (b & 3));
+  }
+  for (const char * method : {"lzma2", "xz"}) {
+    for (int preset : {6, 9}) {
+      gcomp_encoder_t * enc = nullptr;
+      gcomp_options_t * o = Opts(method, {{"preset", preset}});
+      ASSERT_EQ(gcomp_encoder_create(registry_, method, o, &enc), GCOMP_OK);
+      gcomp_options_destroy(o);
+      Bytes z(1 << 18);
+      gcomp_buffer_t ob = {z.data(), z.size(), 0};
+      for (size_t at = 0; at < data.size(); at += 100) {
+        gcomp_buffer_t ib = {data.data() + at, 100, 0};
+        ASSERT_EQ(gcomp_encoder_update(enc, &ib, &ob), GCOMP_OK);
+        ASSERT_EQ(ib.used, 100u);
+        ASSERT_EQ(
+            gcomp_encoder_flush(enc, &ob, GCOMP_FLUSH_SYNC), GCOMP_OK);
+      }
+      ASSERT_EQ(gcomp_encoder_finish(enc, &ob), GCOMP_OK);
+      gcomp_encoder_destroy(enc);
+      z.resize(ob.used);
+      Bytes out;
+      ASSERT_EQ(Decode(method, z, out, z.size(), 1 << 17), GCOMP_OK)
+          << method << " preset " << preset;
+      EXPECT_EQ(out, data) << method << " preset " << preset;
+    }
+  }
+}
+
 /// A full flush forgets the history: what follows it decodes by itself.
 TEST_F(LzmaEncoderTest, AFullFlushLetsTheSecondHalfBeReadAlone) {
   const Bytes a = words(60000), b = words(60000, 8);
