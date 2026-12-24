@@ -238,7 +238,7 @@ static int emit_byte(brotli_dec_t * st, gcomp_buffer_t * out, uint8_t byte) {
     return BR_FULL;
   }
   if (st->produced == UINT64_MAX ||
-      gcomp_limits_check_output((size_t)st->produced + 1u, st->max_out) !=
+      gcomp_limits_check_output(st->produced + 1u, st->max_out) !=
           GCOMP_OK) {
     return dec_limit(st, "brotli: decompressed output exceeds the limit");
   }

@@ -169,7 +169,7 @@ GCOMP_API uint64_t gcomp_limits_read_expansion_ratio_max(
  * @return GCOMP_OK if within limit, GCOMP_ERR_LIMIT if exceeded
  */
 GCOMP_API gcomp_status_t gcomp_limits_check_output(
-    size_t current, uint64_t limit);
+    uint64_t current, uint64_t limit);
 
 /**
  * @brief Check if memory usage exceeds limit

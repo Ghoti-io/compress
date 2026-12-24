@@ -928,7 +928,7 @@ static gcomp_status_t zstd_decoder_step(gcomp_decoder_t * decoder,
       }
       state->frame_output_bytes = new_frame;
     }
-    if (gcomp_limits_check_output((size_t)state->total_output_bytes,
+    if (gcomp_limits_check_output(state->total_output_bytes,
             state->max_output_bytes) != GCOMP_OK) {
       state->stage = ZSTD_DEC_STAGE_ERROR;
       gcomp_decoder_set_error(decoder, GCOMP_ERR_LIMIT,

@@ -791,7 +791,7 @@ gcomp_status_t lz4_decoder_update(gcomp_decoder_t * decoder,
         // Check output limit.  This compared directly against the limit
         // and so treated 0 as "no output permitted" rather than "unlimited",
         // which is what limits.h documents.
-        if (gcomp_limits_check_output((size_t)state->total_output_bytes,
+        if (gcomp_limits_check_output(state->total_output_bytes,
                 state->max_output_bytes) != GCOMP_OK) {
           state->stage = LZ4_DEC_STAGE_ERROR;
           return gcomp_decoder_set_error(decoder, GCOMP_ERR_LIMIT,

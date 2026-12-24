@@ -376,7 +376,7 @@ gcomp_status_t rle_profile_decode(rle_decoder_state_t * state,
   }
 
   gcomp_status_t s = gcomp_limits_check_output(
-      (size_t)state->total_output_bytes, state->max_output_bytes);
+      state->total_output_bytes, state->max_output_bytes);
   if (s != GCOMP_OK) {
     return s;
   }

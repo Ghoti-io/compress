@@ -512,6 +512,16 @@ TEST_F(LimitsTest, RoundTripExpansionRatioLimit) {
       gcomp_limits_check_expansion_ratio(100, 5001, read_value), GCOMP_ERR_LIMIT);
 }
 
+// A total past 4 GiB must not be truncated on its way to the check.
+TEST_F(LimitsTest, CheckOutputTakesASizeWiderThanSizeT) {
+  EXPECT_EQ(gcomp_limits_check_output(
+                (uint64_t)1 << 33, (uint64_t)1 << 32),
+      GCOMP_ERR_LIMIT);
+  EXPECT_EQ(gcomp_limits_check_output(
+                ((uint64_t)1 << 32) + 1u, (uint64_t)1 << 32),
+      GCOMP_ERR_LIMIT);
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

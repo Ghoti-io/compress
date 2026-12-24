@@ -150,7 +150,7 @@ uint64_t gcomp_limits_read_expansion_ratio_max(
   return default_val;
 }
 
-gcomp_status_t gcomp_limits_check_output(size_t current, uint64_t limit) {
+gcomp_status_t gcomp_limits_check_output(uint64_t current, uint64_t limit) {
   // 0 means unlimited
   if (limit == 0) {
     return GCOMP_OK;
