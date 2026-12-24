@@ -8,13 +8,23 @@
 
 #include "test_helpers.h"
 #include <cstdint>
+#include <ghoti.io/compress/brotli.h>
 #include <ghoti.io/compress/compress.h>
+#include <ghoti.io/compress/filter.h>
+#include <ghoti.io/compress/lzma.h>
+#include <ghoti.io/compress/rle.h>
+#include <ghoti.io/compress/xz.h>
 #include <ghoti.io/compress/errors.h>
 #include <ghoti.io/compress/limits.h>
 #include <ghoti.io/compress/options.h>
 #include <ghoti.io/compress/registry.h>
 #include <ghoti.io/compress/stream.h>
 #include <gtest/gtest.h>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <mutex>
+#include <string>
 #include <vector>
 
 class LimitsTest : public ::testing::Test {
@@ -588,5 +598,239 @@ TEST(EncoderMemoryLimit, BufferingEncodersCountTheirInput) {
     EXPECT_EQ(gcomp_encoder_finish(encoder, &ob), GCOMP_OK);
     gcomp_encoder_destroy(encoder);
     gcomp_options_destroy(options);
+  }
+}
+
+namespace {
+
+// An allocator that records the most that was held at once.
+struct Peak {
+  std::mutex lock;
+  std::map<void *, size_t> live;
+  size_t now = 0, peak = 0;
+  void add(void * p, size_t n) {
+    std::lock_guard<std::mutex> g(lock);
+    live[p] = n;
+    now += n;
+    if (now > peak) {
+      peak = now;
+    }
+  }
+  void drop(void * p) {
+    std::lock_guard<std::mutex> g(lock);
+    auto it = live.find(p);
+    if (it != live.end()) {
+      now -= it->second;
+      live.erase(it);
+    }
+  }
+};
+
+void * peak_malloc(void * ctx, size_t n) {
+  void * p = std::malloc(n);
+  if (p) {
+    static_cast<Peak *>(ctx)->add(p, n);
+  }
+  return p;
+}
+void * peak_calloc(void * ctx, size_t count, size_t n) {
+  void * p = std::calloc(count, n);
+  if (p) {
+    static_cast<Peak *>(ctx)->add(p, count * n);
+  }
+  return p;
+}
+void * peak_realloc(void * ctx, void * old, size_t n) {
+  if (old) {
+    static_cast<Peak *>(ctx)->drop(old);
+  }
+  void * p = std::realloc(old, n);
+  if (p) {
+    static_cast<Peak *>(ctx)->add(p, n);
+  }
+  return p;
+}
+void peak_free(void * ctx, void * p) {
+  if (p) {
+    static_cast<Peak *>(ctx)->drop(p);
+  }
+  std::free(p);
+}
+
+struct PeakRegistry {
+  Peak peak;
+  gcomp_allocator_t alloc = {
+      &peak, peak_malloc, peak_calloc, peak_realloc, peak_free};
+  gcomp_registry_t * reg = nullptr;
+  PeakRegistry() {
+    EXPECT_EQ(gcomp_registry_create(&alloc, &reg), GCOMP_OK);
+    EXPECT_EQ(gcomp_method_brotli_register(reg), GCOMP_OK);
+    EXPECT_EQ(gcomp_method_rle_register(reg), GCOMP_OK);
+    EXPECT_EQ(gcomp_method_lzma2_register(reg), GCOMP_OK);
+    EXPECT_EQ(gcomp_method_delta_register(reg), GCOMP_OK);
+    EXPECT_EQ(gcomp_method_bcj_register(reg), GCOMP_OK);
+    EXPECT_EQ(gcomp_method_xz_register(reg), GCOMP_OK);
+  }
+  ~PeakRegistry() { gcomp_registry_destroy(reg); }
+};
+
+struct Setting {
+  const char * key;
+  const char * str;
+  int64_t num;
+};
+
+gcomp_options_t * make_options(
+    const std::vector<Setting> & settings, uint64_t limit) {
+  gcomp_options_t * o = nullptr;
+  EXPECT_EQ(gcomp_options_create(&o), GCOMP_OK);
+  for (const Setting & s : settings) {
+    if (s.str) {
+      EXPECT_EQ(gcomp_options_set_string(o, s.key, s.str), GCOMP_OK);
+    }
+    else if (std::strcmp(s.key, "threads.count") == 0 ||
+        std::strcmp(s.key, "xz.block_size") == 0 ||
+        std::strcmp(s.key, "xz.dict_size") == 0) {
+      EXPECT_EQ(
+          gcomp_options_set_uint64(o, s.key, (uint64_t)s.num), GCOMP_OK);
+    }
+    else {
+      EXPECT_EQ(gcomp_options_set_int64(o, s.key, s.num), GCOMP_OK);
+    }
+  }
+  if (limit != 0) {
+    EXPECT_EQ(
+        gcomp_options_set_uint64(o, "limits.max_memory_bytes", limit),
+        GCOMP_OK);
+  }
+  return o;
+}
+
+gcomp_status_t try_create(const char * method,
+    const std::vector<Setting> & settings, uint64_t limit) {
+  PeakRegistry r;
+  gcomp_options_t * o = make_options(settings, limit);
+  gcomp_encoder_t * e = nullptr;
+  const gcomp_status_t s = gcomp_encoder_create(r.reg, method, o, &e);
+  if (s == GCOMP_ERR_LIMIT) {
+    // Refused before allocating: nothing but small fixed pieces.
+    EXPECT_LT(r.peak.peak, 4096u) << method;
+  }
+  gcomp_encoder_destroy(e);
+  gcomp_options_destroy(o);
+  return s;
+}
+
+// The smallest limit the encoder is created under.
+uint64_t smallest_limit(
+    const char * method, const std::vector<Setting> & settings) {
+  uint64_t lo = 1, hi = 1u << 30;
+  while (lo < hi) {
+    const uint64_t mid = lo + (hi - lo) / 2;
+    if (try_create(method, settings, mid) == GCOMP_OK) {
+      hi = mid;
+    }
+    else {
+      lo = mid + 1;
+    }
+  }
+  return lo;
+}
+
+// Data with many short matches at many distances, and some noise.
+std::vector<uint8_t> busy_data(size_t n) {
+  std::vector<uint8_t> d(n);
+  uint32_t x = 12345;
+  for (size_t i = 0; i < n; i++) {
+    x = x * 1103515245u + 12345u;
+    d[i] = (i & 0x8000) ? (uint8_t)(x >> 24) : (uint8_t)('a' + ((x >> 24) % 7));
+  }
+  return d;
+}
+
+// Encode under the smallest accepted limit and hold the peak to it.
+void expect_within_limit(const char * method,
+    const std::vector<Setting> & settings, const std::vector<uint8_t> & data) {
+  const uint64_t limit = smallest_limit(method, settings);
+  ASSERT_GT(limit, 1u) << method << " ignores the limit";
+  EXPECT_EQ(try_create(method, settings, limit - 1), GCOMP_ERR_LIMIT);
+  PeakRegistry r;
+  gcomp_options_t * o = make_options(settings, limit);
+  std::vector<uint8_t> out(data.size() * 2 + 65536);
+  size_t n = 0;
+  EXPECT_EQ(gcomp_encode_buffer(r.reg, method, o, data.data(), data.size(),
+                out.data(), out.size(), &n),
+      GCOMP_OK)
+      << method << " under " << limit;
+  // The encoder's own shell is beside what it was asked about.
+  EXPECT_LE(r.peak.peak, limit + 4096u) << method;
+  gcomp_options_destroy(o);
+}
+
+} // namespace
+
+TEST(EncoderMemoryLimit, BrotliHoldsEveryLevelToTheLimit) {
+  const std::vector<uint8_t> data = busy_data(600000);
+  for (int level = 0; level <= 5; level++) {
+    for (int lgwin : {10, 18, 22}) {
+      SCOPED_TRACE("level " + std::to_string(level) + " lgwin " +
+          std::to_string(lgwin));
+      expect_within_limit("brotli",
+          {{"brotli.level", nullptr, level}, {"brotli.lgwin", nullptr, lgwin}},
+          data);
+    }
+  }
+}
+
+TEST(EncoderMemoryLimit, RleHoldsItsStateToTheLimit) {
+  expect_within_limit("rle", {}, busy_data(1000));
+}
+
+TEST(EncoderMemoryLimit, XzCountsItsDictionaryAndFilters) {
+  const std::vector<uint8_t> data = busy_data(300000);
+  for (int preset : {0, 1, 4, 6}) {
+    SCOPED_TRACE(preset);
+    expect_within_limit("xz", {{"xz.preset", nullptr, preset}}, data);
+  }
+  expect_within_limit("xz",
+      {{"xz.preset", nullptr, 1}, {"xz.filters", "delta:2,x86", 0}}, data);
+  expect_within_limit("xz",
+      {{"xz.preset", nullptr, 1}, {"xz.block_size", nullptr, 20000}}, data);
+  // A larger dictionary needs a larger limit.
+  EXPECT_GT(smallest_limit("xz", {{"xz.dict_size", nullptr, 1 << 24}}),
+      smallest_limit("xz", {{"xz.dict_size", nullptr, 1 << 20}}) +
+          (15u << 20));
+}
+
+TEST(EncoderMemoryLimit, XzThreadsStayWithinTheLimit) {
+  const std::vector<uint8_t> data = busy_data(1u << 20);
+  const std::vector<Setting> settings = {{"xz.preset", nullptr, 1},
+      {"xz.block_size", nullptr, 100000}, {"threads.count", nullptr, 4}};
+  const uint64_t one = smallest_limit("xz", settings);
+  // From a limit that holds no workers to one that holds them all.
+  for (uint64_t limit : {one, 2 * one, 3 * one, 4 * one, 8 * one}) {
+    SCOPED_TRACE(limit);
+    PeakRegistry r;
+    gcomp_options_t * o = make_options(settings, limit);
+    std::vector<uint8_t> out(data.size() * 2);
+    size_t n = 0;
+    ASSERT_EQ(gcomp_encode_buffer(r.reg, "xz", o, data.data(), data.size(),
+                  out.data(), out.size(), &n),
+        GCOMP_OK);
+    EXPECT_LE(r.peak.peak, limit + 16384u);
+    gcomp_options_destroy(o);
+  }
+}
+
+// The default settings of every level and preset are not refused.
+TEST(EncoderMemoryLimit, DefaultsAreNotRefused) {
+  for (int level = 0; level <= 5; level++) {
+    EXPECT_EQ(try_create("brotli", {{"brotli.level", nullptr, level}}, 0),
+        GCOMP_OK);
+  }
+  EXPECT_EQ(try_create("rle", {}, 0), GCOMP_OK);
+  for (int preset = 0; preset <= 9; preset++) {
+    EXPECT_EQ(try_create("xz", {{"xz.preset", nullptr, preset}}, 0), GCOMP_OK)
+        << preset;
   }
 }

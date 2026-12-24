@@ -3316,3 +3316,58 @@ int brotli_compress_chunk(const gcomp_allocator_t * alloc, uint8_t * dst,
   gcomp_free(alloc, prev);
   return r;
 }
+
+size_t brotli_chunk_memory(size_t len, int level) {
+  /* Each term is the most that allocation can be, and the ones added together
+   * are the ones alive together. */
+  const size_t cmds = (len / BROTLI_MIN_MATCH + 3u) * sizeof(brotli_cmd_t);
+  /* The codes' own scratch: a tree over the largest alphabet, and the
+   * run-length tokens of its lengths. */
+  const size_t prefix = (size_t)BROTLI_MAX_ALPHABET *
+      (3u * sizeof(brotli_node_t) + 2u * sizeof(brotli_tok_t));
+  size_t emit = prefix +
+      (size_t)BROTLI_MAX_TREES * BROTLI_MAX_TYPES * 256u *
+          (sizeof(brotli_canon_t) + sizeof(uint32_t)) +
+      (704u + 64u) * sizeof(brotli_canon_t);
+  size_t parse;
+  size_t total;
+  if (level < 1) {
+    return 0;
+  }
+  if (level >= BROTLI_CTX_LEVEL) {
+    const size_t types = level >= BROTLI_SPLIT_LEVEL ? BROTLI_MAX_TYPES : 1u;
+    emit += sizeof(brotli_ctxwork_t) + (types + 1u) * sizeof(brotli_ctxh_t);
+  }
+  if (level >= BROTLI_SPLIT_LEVEL) {
+    emit += (len / 128u + 8u) * sizeof(brotli_blk_t) +
+        512u * (sizeof(brotli_seg_t) + BROTLI_MAX_TYPES + 2u);
+  }
+  if (level < 5) {
+    return cmds + emit;
+  }
+  /* The lazy parse's commands are held while the cheapest parse runs. That
+   * parse keeps a node and an offset per position and a pool of the matches
+   * offered, at most BROTLI_OPT_CANDS a position, which grows by doubling:
+   * the old pair of arrays is still there while the new one is filled. */
+  {
+    size_t pool = len < 4096u ? 4096u : len;
+    size_t held = pool;
+    while (pool < len * BROTLI_OPT_CANDS) {
+      held = pool * 3u;
+      pool *= 2u;
+    }
+    parse = sizeof(brotli_optc_t) + (len + 1u) * sizeof(brotli_opt_t) +
+        (len + 2u) * sizeof(uint32_t) + held * 2u * sizeof(uint32_t) +
+        3u * cmds;
+  }
+  total = BROTLI_HASH_SIZE * sizeof(uint32_t);
+  if (parse > total) {
+    total = parse;
+  }
+  /* Then the codings are tried, with a second output buffer. */
+  emit += 2u * cmds + len + 4096u;
+  if (emit > total) {
+    total = emit;
+  }
+  return cmds + total;
+}

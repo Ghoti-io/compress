@@ -1696,11 +1696,12 @@ TEST(XzThreads, ResetAndDestroyWithBlocksInFlightAreClean) {
 }
 
 TEST(XzThreads, AMemoryLimitThatCannotHoldTwoBlocksStaysInLine) {
+  /* Room for one preset-1 encoder and not for two workers beside it. */
   const Bytes data = words(120000);
   gcomp_options_t * a = Opts({}, {{"xz.preset", 1}, {"xz.block_size", 40000}});
   gcomp_options_t * b = Opts({}, {{"xz.preset", 1}, {"xz.block_size", 40000},
                                      {"threads.count", 4},
-                                     {"limits.max_memory_bytes", 100000}});
+                                     {"limits.max_memory_bytes", 16 << 20}});
   const XzRun x = encode(data, a), y = encode(data, b);
   gcomp_options_destroy(a);
   gcomp_options_destroy(b);

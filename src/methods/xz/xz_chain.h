@@ -56,6 +56,8 @@ extern "C" {
 #endif
 
 #define XZ_CHAIN_STAGES_MAX 4u
+/** The buffer between a stage and the next. */
+#define XZ_CHAIN_BUF 32768u
 
 typedef struct xz_chain_stage_s {
   gcomp_encoder_t * enc;

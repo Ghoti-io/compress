@@ -167,6 +167,14 @@ int lzma_decoder_done(const gcomp_decoder_t * decoder);
 /** The dictionary an encoder was configured with, in bytes. */
 uint32_t lzma_encoder_dict_size(const gcomp_encoder_t * encoder);
 
+/**
+ * What an encoder with these settings allocates, for a container that has to
+ * answer limits.max_memory_bytes for the whole of itself. @p dict_size 0
+ * takes the preset's.
+ */
+size_t lzma_encoder_memory(int lzma2, int preset, unsigned lc, unsigned lp,
+    uint32_t dict_size);
+
 #ifdef __cplusplus
 }
 #endif

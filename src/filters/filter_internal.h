@@ -29,6 +29,7 @@
 #define GHOTI_IO_GCOMP_SRC_FILTERS_FILTER_INTERNAL_H
 
 #include <ghoti.io/compress/macros.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -39,6 +40,9 @@ int filter_arch_id(const char * name, unsigned * id_out);
 
 /// The name of an architecture by number; NULL when there is none.
 const char * filter_arch_name(unsigned id);
+
+/** What a delta or bcj encoder allocates, for limits.max_memory_bytes. */
+size_t filter_state_size(void);
 
 #ifdef __cplusplus
 }

@@ -1574,6 +1574,13 @@ static size_t enc_memory(
   return total > SIZE_MAX ? SIZE_MAX : (size_t)total;
 }
 
+size_t lzma_encoder_memory(int lzma2, int preset, unsigned lc, unsigned lp,
+    uint32_t dict_size) {
+  return enc_memory(lzma2, lc, lp,
+      dict_size != 0 ? dict_size : g_presets[preset].dict,
+      g_presets[preset].optimal);
+}
+
 gcomp_status_t lzma_encoder_init(gcomp_registry_t * registry,
     gcomp_options_t * options, gcomp_encoder_t * encoder, int lzma2) {
   const gcomp_allocator_t * alloc = gcomp_registry_get_allocator(registry);

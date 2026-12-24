@@ -324,6 +324,10 @@ static gcomp_status_t filter_decoder_reset(gcomp_decoder_t * d) {
 
 /* ---- options and registration ------------------------------------------- */
 
+size_t filter_state_size(void) {
+  return sizeof(filter_t);
+}
+
 static gcomp_status_t filter_state_create(gcomp_registry_t * registry,
     gcomp_options_t * options, int delta, int encoding, filter_t ** out) {
   filter_t * f;

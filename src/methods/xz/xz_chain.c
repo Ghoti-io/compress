@@ -33,8 +33,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#define CHAIN_BUF 32768u
-
 /* A pointer to nothing that is still a pointer, for a stage that is being
  * asked to drain and has no input to be given. */
 static const uint8_t g_none[1] = {0};
@@ -94,7 +92,7 @@ static gcomp_status_t ensure_buffers(xz_chain_t * c) {
   unsigned i;
   for (i = 0; i + 1 < c->count; i++) {
     if (!c->st[i].buf) {
-      c->st[i].buf = gcomp_malloc(c->alloc, CHAIN_BUF);
+      c->st[i].buf = gcomp_malloc(c->alloc, XZ_CHAIN_BUF);
       if (!c->st[i].buf) {
         return GCOMP_ERR_MEMORY;
       }
@@ -124,13 +122,13 @@ static gcomp_buffer_t room_after(xz_chain_stage_t * s) {
   if (s->pos == s->len) {
     s->pos = s->len = 0;
   }
-  else if (s->len == CHAIN_BUF && s->pos > 0) {
+  else if (s->len == XZ_CHAIN_BUF && s->pos > 0) {
     memmove(s->buf, s->buf + s->pos, s->len - s->pos);
     s->len -= s->pos;
     s->pos = 0;
   }
   b.data = s->buf + s->len;
-  b.size = CHAIN_BUF - s->len;
+  b.size = XZ_CHAIN_BUF - s->len;
   b.used = 0;
   return b;
 }

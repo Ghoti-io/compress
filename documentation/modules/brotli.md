@@ -26,7 +26,7 @@ For a registry of your own, call `gcomp_method_brotli_register()`.
 | `brotli.lgwin` | int64 | 16 | encoder | Window bits written into the stream, 10..24. The decoder takes the window from the stream. |
 | `brotli.level` | int64 | 1 | encoder | 0 stores every chunk. 1 to 4 write LZ77 and Huffman when that is smaller, searching harder and slower at each step. 5 chooses the cheapest parse of each chunk, and is the slowest. |
 | `limits.max_output_bytes` | uint64 | 512 MiB | decoder | Maximum decompressed output. |
-| `limits.max_memory_bytes` | uint64 | 0 (unlimited) | decoder | Maximum working memory. The window is checked against this before it is allocated. |
+| `limits.max_memory_bytes` | uint64 | 0 (unlimited) | both | Maximum working memory. The decoder checks the window against this before it is allocated. The encoder is refused at creation with `GCOMP_ERR_LIMIT` unless the most its level and window can need fits: its buffers and history, and the parse and code tables of one block. That is a worst case, above what most input uses; at level 5 it is about 60 MB plus the history. |
 | `limits.max_expansion_ratio` | uint64 | 1290556 | decoder | Maximum output/input ratio. A last compressed meta-block can carry 16777216 bytes in 13 bytes of input, and 1290556 is the smallest integer ceiling that still accepts that stream. |
 | `limits.max_window_bytes` | uint64 | 16777216 | decoder | Maximum window. The default accepts every window RFC 7932 defines. 0 means unlimited. |
 

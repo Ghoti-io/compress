@@ -157,6 +157,13 @@ int brotli_compress_chunk(const gcomp_allocator_t * alloc, uint8_t * dst,
 /** Bits of the match finder's hash; its head table has 1 << this entries. */
 #define BROTLI_MF_BITS 17
 
+/**
+ * The most memory brotli_compress_chunk_h() allocates for a chunk of @p len
+ * bytes at @p level, so that an encoder can answer limits.max_memory_bytes
+ * when it is created.
+ */
+size_t brotli_chunk_memory(size_t len, int level);
+
 /** The match finder's hash of the four bytes at p, in [0, 1 << BROTLI_MF_BITS). */
 uint32_t brotli_mf_hash(const uint8_t * p);
 

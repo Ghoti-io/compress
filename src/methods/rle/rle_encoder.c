@@ -37,6 +37,7 @@
 #include "../../core/strutil_internal.h"
 #include "rle_internal.h"
 #include "rle_profile.h"
+#include <ghoti.io/compress/limits.h>
 #include <string.h>
 
 #define RLE_FORMAT_DEFAULT RLE_FORMAT_PACKBITS
@@ -49,6 +50,13 @@ gcomp_status_t rle_encoder_init(gcomp_registry_t * registry,
           encoder, GCOMP_ERR_INVALID_ARG, "registry must be non-NULL");
     }
     return GCOMP_ERR_INVALID_ARG;
+  }
+
+  /* The state is all an encoder allocates. */
+  if (gcomp_limits_check_memory(sizeof(rle_encoder_state_t),
+          gcomp_limits_read_memory_max(options, 0)) != GCOMP_OK) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_LIMIT,
+        "RLE encoder exceeds limits.max_memory_bytes");
   }
 
   const gcomp_allocator_t * alloc = gcomp_registry_get_allocator(registry);

@@ -43,6 +43,8 @@
 #include "brotli_bw.h"
 #include "brotli_internal.h"
 
+#include <ghoti.io/compress/limits.h>
+
 #include <string.h>
 
 /* A compressed meta-block may be longer than an uncompressed one. One block
@@ -257,6 +259,43 @@ static int write_stored(brotli_enc_t * st, const uint8_t * data, size_t len) {
   return 0;
 }
 
+/* The sizes of the buffers an encoder of this level and window holds. */
+static void size_buffers(brotli_enc_t * st) {
+  st->hold_cap = st->level >= 1 ? BROTLI_BLOCK : BROTLI_STORE;
+  st->q_cap = st->hold_cap + BROTLI_SLACK;
+  st->scratch_cap = st->level >= 1 ? st->q_cap : 0;
+  if (st->level >= 1) {
+    /* A match may reach back as far as the window, but no further than
+     * BROTLI_HISTORY: past a few megabytes the tables cost more than the
+     * matches they find. */
+    size_t window = ((size_t)1 << st->lgwin) - 16u;
+    st->hist_keep = window < BROTLI_HISTORY ? window : BROTLI_HISTORY;
+    st->buf_cap = 2u * st->hist_keep + BROTLI_BLOCK;
+  }
+  else {
+    st->hist_keep = 0;
+    st->buf_cap = st->hold_cap;
+  }
+}
+
+/* The most an encoder holds at once, at creation and while coding a block,
+ * for limits.max_memory_bytes. */
+static size_t encoder_memory(int level, int lgwin) {
+  brotli_enc_t st;
+  size_t total;
+  memset(&st, 0, sizeof(st));
+  st.level = level;
+  st.lgwin = lgwin;
+  size_buffers(&st);
+  total = sizeof(st) + st.buf_cap + st.q_cap + st.scratch_cap;
+  if (level >= 1) {
+    total += ((size_t)1 << BROTLI_MF_BITS) * sizeof(*st.mf_head) +
+        st.buf_cap * sizeof(*st.mf_prev) +
+        brotli_chunk_memory(st.hold_cap, level);
+  }
+  return total;
+}
+
 gcomp_status_t brotli_encoder_init(gcomp_registry_t * registry,
     gcomp_options_t * options, gcomp_encoder_t * encoder) {
   const gcomp_allocator_t * alloc = gcomp_registry_get_allocator(registry);
@@ -278,6 +317,11 @@ gcomp_status_t brotli_encoder_init(gcomp_registry_t * registry,
     (void)gcomp_options_get_int64(options, "brotli.lgwin", &lgwin);
     (void)gcomp_options_get_int64(options, "brotli.level", &level);
   }
+  if (gcomp_limits_check_memory(encoder_memory((int)level, (int)lgwin),
+          gcomp_limits_read_memory_max(options, 0)) != GCOMP_OK) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_LIMIT,
+        "brotli: the encoder exceeds limits.max_memory_bytes");
+  }
   st = gcomp_calloc(alloc, 1, sizeof(*st));
   if (!st) {
     return GCOMP_ERR_MEMORY;
@@ -285,21 +329,8 @@ gcomp_status_t brotli_encoder_init(gcomp_registry_t * registry,
   st->alloc = alloc;
   st->lgwin = (int)lgwin;
   st->level = (int)level;
-  st->hold_cap = st->level >= 1 ? BROTLI_BLOCK : BROTLI_STORE;
-  st->q_cap = st->hold_cap + BROTLI_SLACK;
-  st->scratch_cap = st->level >= 1 ? st->q_cap : 0;
+  size_buffers(st);
   reset_dist(st);
-  if (st->level >= 1) {
-    /* A match may reach back as far as the window, but no further than
-     * BROTLI_HISTORY: past a few megabytes the tables cost more than the
-     * matches they find. */
-    size_t window = ((size_t)1 << st->lgwin) - 16u;
-    st->hist_keep = window < BROTLI_HISTORY ? window : BROTLI_HISTORY;
-    st->buf_cap = 2u * st->hist_keep + BROTLI_BLOCK;
-  }
-  else {
-    st->buf_cap = st->hold_cap;
-  }
   st->hold = gcomp_malloc(alloc, st->buf_cap);
   st->queue = gcomp_malloc(alloc, st->q_cap);
   if (st->level >= 1) {

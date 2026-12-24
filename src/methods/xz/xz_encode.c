@@ -75,6 +75,7 @@ typedef struct {
   unsigned nfilters;
   gcomp_options_t * lzma_opts; /* what the LZMA2 stage is made from */
   uint64_t max_memory;
+  uint64_t base_memory; /* one in-line encoder, its lists aside */
 
   xz_chain_t chain;
   int chain_built;
@@ -256,6 +257,12 @@ static const char * const g_checks[] = {"none", "crc32", "crc64", "sha256"};
 static const unsigned g_check_ids[] = {
     XZ_CHECK_NONE, XZ_CHECK_CRC32, XZ_CHECK_CRC64, XZ_CHECK_SHA256};
 
+/* The block records, and the index built from them at the end, which spells
+ * each in at most 18 bytes. */
+static size_t index_memory(size_t records) {
+  return records * (2u * sizeof(uint64_t) + 18u) + 32u;
+}
+
 static void state_reset(xz_enc_t * e) {
   e->header_done = e->block_open = e->closing = e->finished = 0;
   e->tail_built = 0;
@@ -329,6 +336,17 @@ static gcomp_status_t encoder_init(gcomp_registry_t * registry,
   if (s != GCOMP_OK) {
     return gcomp_encoder_set_error(
         encoder, s, "xz: could not set the lzma2 options");
+  }
+  e->base_memory = sizeof(*e) +
+      e->nfilters * (uint64_t)(filter_state_size() + XZ_CHAIN_BUF) +
+      lzma_encoder_memory(1, (int)preset, (unsigned)lc, (unsigned)lp,
+          (uint32_t)dict);
+  /* The index list starts with room for 16 blocks. */
+  if (lc + lp <= 4 &&
+      gcomp_limits_check_memory(
+          e->base_memory + index_memory(16u), e->max_memory) != GCOMP_OK) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_LIMIT,
+        "xz: the encoder exceeds limits.max_memory_bytes");
   }
   /* Made now rather than at the first byte, so that a registry without lzma2
    * or a filter fails at creation, where the caller can see why. */
@@ -555,9 +573,34 @@ static void par_destroy(xz_enc_t * e) {
   e->par = NULL;
 }
 
+/* How many of @p threads workers fit limits.max_memory_bytes. Beside this
+ * encoder, each worker is an encoder of its own; there are up to two more
+ * blocks of input than workers, and one more of coded output. */
+static uint64_t par_fit(const xz_enc_t * e, uint64_t threads) {
+  size_t out = 0;
+  uint64_t block, fit, left;
+  if (e->block_size > SIZE_MAX / 4u ||
+      gcomp_encode_bound(e->registry, "xz", NULL, (size_t)e->block_size,
+          &out) != GCOMP_OK) {
+    return 0;
+  }
+  block = e->block_size;
+  /* base + (t + 2) in + (t + 1) out + t worker <= limit, for t. */
+  if (block > e->max_memory / 4u || out > e->max_memory / 4u ||
+      e->base_memory > e->max_memory / 4u) {
+    left = 0;
+  }
+  else {
+    const uint64_t fixed = e->base_memory + 2u * block + out;
+    left = e->max_memory > fixed ? e->max_memory - fixed : 0;
+  }
+  fit = left / (block + out + e->base_memory);
+  return fit < threads ? fit : threads;
+}
+
 /* Set the workers up, or leave `e->par` NULL for the in-line encoder: that is
  * the answer for one thread, for no block size, and for a memory limit that
- * could not hold two blocks. */
+ * could not hold two workers. */
 static gcomp_status_t par_init(xz_enc_t * e, gcomp_options_t * options,
     uint64_t threads) {
   xz_par_t * p;
@@ -570,15 +613,9 @@ static gcomp_status_t par_init(xz_enc_t * e, gcomp_options_t * options,
     threads = 64;
   }
   if (e->max_memory != 0) {
-    /* A block in flight holds its input and its coded stream. */
-    const uint64_t per = e->block_size > UINT64_MAX / 4u
-        ? UINT64_MAX : e->block_size * 2u;
-    const uint64_t fit = e->max_memory / per;
-    if (fit < 2) {
+    threads = par_fit(e, threads);
+    if (threads < 2) {
       return GCOMP_OK;
-    }
-    if (threads > fit - 1u) {
-      threads = fit - 1u;
     }
   }
   p = gcomp_calloc(e->alloc, 1, sizeof(*p));
@@ -808,8 +845,8 @@ static gcomp_status_t push_record(xz_enc_t * e, uint64_t unpadded, uint64_t unc)
   if (e->rec_n == e->rec_cap) {
     size_t cap = e->rec_cap ? e->rec_cap * 2u : 16u;
     uint64_t * grown;
-    if (gcomp_limits_check_memory(cap * 2u * sizeof(uint64_t), e->max_memory) !=
-        GCOMP_OK) {
+    if (gcomp_limits_check_memory(
+            e->base_memory + index_memory(cap), e->max_memory) != GCOMP_OK) {
       return GCOMP_ERR_LIMIT;
     }
     grown = gcomp_realloc(e->alloc, e->rec, cap * 2u * sizeof(uint64_t));
