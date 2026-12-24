@@ -15,8 +15,11 @@
  */
 
 #include "../common/test_helpers.h"
+#include <atomic>
 #include <cstring>
+#include <thread>
 #include <ghoti.io/compress/allocator.h>
+#include <ghoti.io/compress/compress.h>
 #include <ghoti.io/compress/errors.h>
 #include <ghoti.io/compress/options.h>
 #include <ghoti.io/compress/registry.h>
@@ -528,6 +531,64 @@ TEST_F(ZstdAllocatorTest, DecoderResetRetainsBuffers) {
   gcomp_decoder_destroy(decoder);
 }
 
+namespace {
+
+// Counts the allocations made on threads other than the one that built it.
+struct ForeignCount {
+  std::thread::id home = std::this_thread::get_id();
+  std::atomic<size_t> foreign{0};
+  void note() {
+    if (std::this_thread::get_id() != home) {
+      foreign++;
+    }
+  }
+};
+
+void * fc_malloc(void * c, size_t n) {
+  static_cast<ForeignCount *>(c)->note();
+  return std::malloc(n);
+}
+void * fc_calloc(void * c, size_t n, size_t m) {
+  static_cast<ForeignCount *>(c)->note();
+  return std::calloc(n, m);
+}
+void * fc_realloc(void * c, void * p, size_t n) {
+  static_cast<ForeignCount *>(c)->note();
+  return std::realloc(p, n);
+}
+void fc_free(void *, void * p) { std::free(p); }
+
+} // namespace
+
+// What a worker needs while it compresses comes from the registry's allocator,
+// as everything else does.
+TEST(ZstdParallelAllocator, WorkersUseTheCallersAllocator) {
+  ForeignCount count;
+  gcomp_allocator_t alloc = {&count, fc_malloc, fc_calloc, fc_realloc, fc_free};
+  gcomp_registry_t * reg = nullptr;
+  ASSERT_EQ(gcomp_registry_create(&alloc, &reg), GCOMP_OK);
+  ASSERT_EQ(gcomp_method_zstd_register(reg), GCOMP_OK);
+  gcomp_options_t * o = nullptr;
+  ASSERT_EQ(gcomp_options_create(&o), GCOMP_OK);
+  ASSERT_EQ(gcomp_options_set_uint64(o, "threads.count", 4), GCOMP_OK);
+
+  // Skewed bytes, so that literals are entropy coded, which takes scratch.
+  std::vector<uint8_t> data(4u << 20);
+  uint32_t x = 1;
+  for (size_t i = 0; i < data.size(); i++) {
+    x = x * 1103515245u + 12345u;
+    data[i] = (uint8_t)('a' + ((x >> 24) & (x >> 16) & 31));
+  }
+  std::vector<uint8_t> out(data.size() + 4096);
+  size_t n = 0;
+  ASSERT_EQ(gcomp_encode_buffer(reg, "zstd", o, data.data(), data.size(),
+                out.data(), out.size(), &n),
+      GCOMP_OK);
+  EXPECT_GT(count.foreign.load(), 0u);
+
+  gcomp_options_destroy(o);
+  gcomp_registry_destroy(reg);
+}
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

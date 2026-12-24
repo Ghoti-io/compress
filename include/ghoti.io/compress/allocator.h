@@ -55,6 +55,9 @@ extern "C" {
  * overflow of `nitems * size` as an allocation failure and return NULL rather
  * than allocating a truncated block, and a zero-size request should return a
  * usable non-NULL pointer, so that NULL always means failure.
+ *
+ * With `threads.count` above one, worker threads allocate and free through the
+ * same allocator, so it must be safe to call from several threads at once.
  */
 typedef GCU_Allocator gcomp_allocator_t;
 

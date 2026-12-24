@@ -94,6 +94,8 @@ struct zstd_parallel_job_s {
   size_t mf_window_capacity;    ///< window_size + zstd_window_slack()
   uint32_t mf_window_max;       ///< How much history the window may hold
   zstd_parallel_job_t * next_inline; ///< Next job in inline result queue
+  /// The context's allocator, for what a worker needs while it compresses.
+  const gcomp_allocator_t * allocator;
 };
 
 /**

@@ -277,6 +277,10 @@ __thread size_t local_memory = 0;
 // Periodically merge to shared tracker (with mutex)
 ```
 
+## The Allocator
+
+Workers use the registry's allocator, as the calling thread does, for whatever they need while they code. With `threads.count` above one it must be safe to call from several threads at once. The default allocator is.
+
 ## Error Propagation
 
 Worker threads cannot directly return errors to the caller. Instead:

@@ -333,11 +333,7 @@ static gcomp_status_t zstd_parallel_compress_blocks(
 static int zstd_parallel_process_job(void * ctx) {
   zstd_parallel_job_t * job = (zstd_parallel_job_t *)ctx;
 
-  // Get allocator from match finder (stored in the context that created job)
-  // For now, use default allocator in worker threads
-  const gcomp_allocator_t * allocator = gcomp_allocator_default();
-
-  return zstd_parallel_compress_blocks(job, allocator);
+  return zstd_parallel_compress_blocks(job, job->allocator);
 }
 
 //
@@ -550,6 +546,7 @@ gcomp_status_t zstd_parallel_alloc_job(
   if (!job) {
     return GCOMP_ERR_MEMORY;
   }
+  job->allocator = ctx->allocator;
   if (ctx->mem_tracker) {
     gcomp_memory_track_alloc(ctx->mem_tracker, sizeof(zstd_parallel_job_t));
   }
