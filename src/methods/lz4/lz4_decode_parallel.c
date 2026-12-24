@@ -113,9 +113,10 @@ static int lz4_decode_job_run(void * job_ctx) {
   }
 
   if (job->stored) {
+    // out_capacity is the frame's block size.
     if (job->payload_size > job->out_capacity) {
-      job->status = GCOMP_ERR_LIMIT;
-      return (int)GCOMP_ERR_LIMIT;
+      job->status = GCOMP_ERR_CORRUPT;
+      return (int)GCOMP_ERR_CORRUPT;
     }
     memcpy(job->out, job->payload, job->payload_size);
     job->out_size = job->payload_size;
@@ -129,8 +130,11 @@ static int lz4_decode_job_run(void * job_ctx) {
   // LZ4_DECODE_SLACK on the output, which is this job's own buffer, and none
   // on the input: `payload` points into the caller's input, which is not ours
   // to read past.
-  const gcomp_status_t s = lz4_block_decompress(job->payload, job->payload_size,
+  gcomp_status_t s = lz4_block_decompress(job->payload, job->payload_size,
       job->out, job->out_capacity, LZ4_DECODE_SLACK, &produced, 0);
+  if (s == GCOMP_ERR_LIMIT) {
+    s = GCOMP_ERR_CORRUPT; // More than the frame's block size.
+  }
   job->out_size = (s == GCOMP_OK) ? produced : 0;
   job->status = s;
   return (int)s;

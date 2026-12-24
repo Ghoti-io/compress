@@ -1045,6 +1045,105 @@ TEST_F(Lz4DecoderTest, MatchCopy_OffsetsEitherSideOfTheHistoryEdge) {
   }
 }
 
+//
+// A frame names the largest block it holds, and the decoder sizes its buffers
+// from that.  A block larger than that is corrupt, however far inside
+// limits.max_block_bytes it is.
+//
+
+namespace {
+
+/// A frame header for independent blocks of 64 KiB, no checksums.
+const std::vector<uint8_t> kSmallBlockFrame = {
+    0x04, 0x22, 0x4D, 0x18, 0x60, 0x40, 0x82};
+
+void putBlock(
+    std::vector<uint8_t> & s, const std::vector<uint8_t> & block, bool stored) {
+  const uint32_t word =
+      static_cast<uint32_t>(block.size()) | (stored ? 0x80000000u : 0u);
+  for (int i = 0; i < 4; i++) {
+    s.push_back(static_cast<uint8_t>(word >> (8 * i)));
+  }
+  s.insert(s.end(), block.begin(), block.end());
+}
+
+std::vector<uint8_t> oneBlockFrame(
+    const std::vector<uint8_t> & block, bool stored) {
+  std::vector<uint8_t> s = kSmallBlockFrame;
+  putBlock(s, block, stored);
+  s.insert(s.end(), 4, 0); // EndMark
+  return s;
+}
+
+/// A compressed block that is one literal and a match of @p length more.
+std::vector<uint8_t> expandingBlock(size_t length) {
+  std::vector<uint8_t> b = {0x1F, 'a', 1, 0};
+  size_t left = length - 4 - 15;
+  for (; left >= 255; left -= 255) {
+    b.push_back(255);
+  }
+  b.push_back(static_cast<uint8_t>(left));
+  const uint8_t tail[] = {0x50, 'b', 'b', 'b', 'b', 'b'};
+  b.insert(b.end(), tail, tail + sizeof tail);
+  return b;
+}
+
+gcomp_status_t decodeStream(
+    const std::vector<uint8_t> & in, uint64_t threads = 0) {
+  std::vector<uint8_t> out(size_t{8} << 20);
+  gcomp_options_t * options = nullptr;
+  EXPECT_EQ(gcomp_options_create(&options), GCOMP_OK);
+  EXPECT_EQ(gcomp_options_set_bool(options, "lz4.concat", 1), GCOMP_OK);
+  if (threads) {
+    EXPECT_EQ(
+        gcomp_options_set_uint64(options, "threads.count", threads), GCOMP_OK);
+  }
+  size_t used = 0;
+  const gcomp_status_t status = gcomp_decode_buffer(gcomp_registry_default(),
+      "lz4", options, in.data(), in.size(), out.data(), out.size(), &used);
+  gcomp_options_destroy(options);
+  return status;
+}
+
+} // namespace
+
+TEST_F(Lz4DecoderTest, ABlockLargerThanTheFrameSaysIsCorrupt) {
+  for (size_t size : {size_t{65537}, size_t{1} << 20, size_t{4} << 20}) {
+    for (bool stored : {true, false}) {
+      const auto in = oneBlockFrame(std::vector<uint8_t>(size, 0x11), stored);
+      EXPECT_EQ(decodeStream(in), GCOMP_ERR_CORRUPT) << size << " " << stored;
+      EXPECT_EQ(decodeStream(in, 4), GCOMP_ERR_CORRUPT)
+          << size << " " << stored;
+    }
+  }
+  // The largest block the frame allows is still read.
+  const auto full = oneBlockFrame(std::vector<uint8_t>(65536, 0x11), true);
+  EXPECT_EQ(decodeStream(full), GCOMP_OK);
+}
+
+TEST_F(Lz4DecoderTest, ABlockThatExpandsPastTheFramesSizeIsCorrupt) {
+  const auto in = oneBlockFrame(expandingBlock(70000), false);
+  EXPECT_EQ(decodeStream(in), GCOMP_ERR_CORRUPT);
+  EXPECT_EQ(decodeStream(in, 4), GCOMP_ERR_CORRUPT);
+  EXPECT_EQ(
+      decodeStream(oneBlockFrame(expandingBlock(60000), false)), GCOMP_OK);
+}
+
+// The buffers of an earlier frame are kept, and are not this frame's bound.
+TEST_F(Lz4DecoderTest, ALargerEarlierFrameDoesNotWidenALaterOne) {
+  // The same header asking for 4 MiB blocks.
+  std::vector<uint8_t> in = {0x04, 0x22, 0x4D, 0x18, 0x60, 0x70, 0x73};
+  putBlock(in, std::vector<uint8_t>(100, 0x11), true);
+  in.insert(in.end(), 4, 0);
+  for (const auto & second :
+      {oneBlockFrame(std::vector<uint8_t>(70000, 0x11), true),
+          oneBlockFrame(expandingBlock(70000), false)}) {
+    std::vector<uint8_t> both = in;
+    both.insert(both.end(), second.begin(), second.end());
+    EXPECT_EQ(decodeStream(both), GCOMP_ERR_CORRUPT);
+  }
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

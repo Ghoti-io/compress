@@ -120,7 +120,7 @@
  * | Limit | Check Point | Error |
  * |-------|-------------|-------|
  * | max_output_bytes | After each block decompression | GCOMP_ERR_LIMIT |
- * | max_block_bytes | When reading block size | GCOMP_ERR_LIMIT |
+ * | max_block_bytes | When reading the frame header | GCOMP_ERR_LIMIT |
  * | max_expansion_ratio | After each block decompression | GCOMP_ERR_LIMIT |
  * | max_memory_bytes | During init allocation | GCOMP_ERR_MEMORY |
  *
@@ -701,13 +701,14 @@ gcomp_status_t lz4_decoder_update(gcomp_decoder_t * decoder,
           }
         }
         else {
-          // Check block size limit
-          if (state->current_block_size > state->max_block_bytes) {
+          // The frame says how large its blocks may be, and the block buffer
+          // was sized from that.  limits.max_block_bytes was applied to the
+          // frame's figure when its header was read.
+          if (state->current_block_size > state->header.block_max_size) {
             state->stage = LZ4_DEC_STAGE_ERROR;
-            return gcomp_decoder_set_error(decoder, GCOMP_ERR_LIMIT,
-                "lz4 block size %u exceeds limit %llu",
-                state->current_block_size,
-                (unsigned long long)state->max_block_bytes);
+            return gcomp_decoder_set_error(decoder, GCOMP_ERR_CORRUPT,
+                "lz4 block size %u exceeds the frame's block size %u",
+                state->current_block_size, state->header.block_max_size);
           }
           state->block_bytes_remaining = state->current_block_size;
           state->block_buffer_pos = 0;
@@ -761,7 +762,7 @@ gcomp_status_t lz4_decoder_update(gcomp_decoder_t * decoder,
           // Decompress block
           gcomp_status_t status = lz4_block_decompress(state->block_buffer,
               state->block_buffer_pos, state->output_buffer,
-              state->output_buffer_size, LZ4_DECODE_SLACK, &decompressed_len,
+              state->header.block_max_size, LZ4_DECODE_SLACK, &decompressed_len,
               state->history_size);
           if (status != GCOMP_OK) {
             state->stage = LZ4_DEC_STAGE_ERROR;
@@ -770,8 +771,12 @@ gcomp_status_t lz4_decoder_update(gcomp_decoder_t * decoder,
                   "corrupt lz4 block data (invalid match offset or bounds)");
             }
             if (status == GCOMP_ERR_LIMIT) {
-              return gcomp_decoder_set_error(decoder, status,
-                  "lz4 block decompressed size exceeds buffer capacity");
+              // The capacity is the frame's own block size, so this is the
+              // data's fault and not a limit the caller could raise.
+              return gcomp_decoder_set_error(decoder, GCOMP_ERR_CORRUPT,
+                  "lz4 block decompresses to more than the frame's block size "
+                  "%u",
+                  state->header.block_max_size);
             }
             return gcomp_decoder_set_error(
                 decoder, status, "lz4 block decompression failed");
