@@ -386,7 +386,6 @@ gcomp_status_t zstd_parallel_create(
   // actually have.  Both remove the pathology equally - worst case 0.70x either
   // way, against 0.09x - so the tie-break is the realistic shape.
   //
-  // notes/compress/PERFORMANCE.md has the sweep, the shapes and the machine load.
   // Two things this does not fix: input below about two jobs cannot be split at
   // all, and above window_log 21 the clamp bites so the ratio cannot come all the
   // way down.  Larger jobs also compress very slightly BETTER, there being fewer
