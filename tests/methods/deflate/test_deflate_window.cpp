@@ -631,6 +631,38 @@ TEST_F(DeflateWindowTest, DecodeIntoExactlyEnoughRoom) {
 
 } // namespace
 
+// A match copied out of the window must not carry the window's unfilled or
+// stale bytes into the caller's buffer past what it reports as written.
+TEST(DeflateWindow, NothingIsWrittenPastAMatchFromTheWindow) {
+  // A stored block of ten bytes, then a final fixed block: length 3 at
+  // distance 5.
+  const uint8_t first[] = {0x00, 0x0A, 0x00, 0xF5, 0xFF, '0', '1', '2', '3',
+      '4', '5', '6', '7', '8', '9'};
+  const uint8_t second[] = {0x03, 0x12, 0x00};
+  gcomp_decoder_t * d = nullptr;
+  ASSERT_EQ(gcomp_decoder_create(
+                gcomp_registry_default(), "deflate", nullptr, &d),
+      GCOMP_OK);
+  uint8_t a[32];
+  gcomp_buffer_t in = {first, sizeof(first), 0};
+  gcomp_buffer_t out = {a, sizeof(a), 0};
+  ASSERT_EQ(gcomp_decoder_update(d, &in, &out), GCOMP_OK);
+  ASSERT_EQ(out.used, 10u);
+
+  uint8_t b[32];
+  memset(b, 0xAA, sizeof(b));
+  in = {second, sizeof(second), 0};
+  out = {b, sizeof(b), 0};
+  ASSERT_EQ(gcomp_decoder_update(d, &in, &out), GCOMP_OK);
+  EXPECT_EQ(gcomp_decoder_finish(d, &out), GCOMP_OK);
+  ASSERT_EQ(out.used, 3u);
+  EXPECT_EQ(memcmp(b, "567", 3), 0);
+  for (size_t i = 3; i < sizeof(b); i++) {
+    EXPECT_EQ(b[i], 0xAA) << "byte " << i;
+  }
+  gcomp_decoder_destroy(d);
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

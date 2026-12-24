@@ -506,7 +506,7 @@ static gcomp_status_t deflate_check_output_limit(
 
   // Check absolute output limit
   gcomp_status_t status =
-      gcomp_limits_check_output((size_t)next, st->max_output_bytes);
+      gcomp_limits_check_output(next, st->max_output_bytes);
   if (status != GCOMP_OK) {
     return status;
   }
@@ -980,7 +980,11 @@ static gcomp_status_t deflate_copy_match(
       // that the overrun stays inside the caller's buffer, and the window so
       // that the last load does not read past the allocation.  Neither is
       // usually short, and the ordinary memcpy is there for when one is.
-      if (out_room - run >= 8u && window_size - src_pos - run >= 8u) {
+      // The load must also stay within the history (`back - run`): past it
+      // the window holds whatever was there before, an earlier stream's data
+      // or none, and the wide store would put that in the caller's buffer.
+      if (out_room - run >= 8u && window_size - src_pos - run >= 8u &&
+          back - run >= 8u) {
         deflate_copy_run8(out + output->used, win + src_pos, run);
       }
       else {
