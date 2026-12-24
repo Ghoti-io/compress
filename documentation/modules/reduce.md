@@ -13,12 +13,13 @@ Two layers. The outer one is a bit stream (least significant bit first) of **fol
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `reduce.factor` | int64 | 4 | 1 to 4. Factor f reaches 256 << f back. |
-| `reduce.uncompressed_size` | uint64 | 0 | Where the decoder stops. There is no end marker, and the padding to the byte can read as a byte or two more (a follower set of one member costs two bits a byte), so a container's size should always be given. With 0 the decoder runs to the end of the input and may add a byte or two. |
+| `reduce.uncompressed_size` | uint64 | 0 | Where the decoder stops. There is no end marker, and the padding to the byte can read as a byte or two more (a follower set of one member costs two bits a byte), so a container's size should always be given. With 0 the decoder runs to the end of the input and may add a byte or two. A stream that ends short of the size is `GCOMP_ERR_CORRUPT`. |
 | `limits.max_*` | | | Output (default 512 MiB), memory, expansion ratio (default 1024). |
 
 The encoder holds all of its input, so `limits.max_memory_bytes` bounds how much it takes: `gcomp_encoder_update()` returns `GCOMP_ERR_LIMIT`, without consuming anything, once building the stream could need more.
 
 ## Behaviour
 
+- **Truncation.** A stream cut inside the follower sets is `GCOMP_ERR_CORRUPT`. In the data, a byte or a repeat left unfinished with eight or more bits is too (padding is at most seven). There is no end marker, so without `reduce.uncompressed_size` a stream cut where what is left could be padding is accepted with the bytes decoded so far.
 - **Encoder.** Buffers all the input, finds repeats of four bytes or more with hash chains, counts which bytes follow which and keeps up to 32 followers each that follow at least three times. It does not support `gcomp_encoder_flush`.
 - **Readers.** None found that decode it: Info-ZIP unzip 6.00 is built without unreducing (its source tarballs carry only a stub), 7-Zip 25.01 and libarchive 3.7.4 refuse the method, and The Unarchiver 1.10.8 reports "not fully supported". What holds it to the format is real members that other projects keep as test files (written by PKZIP-era programs): `tools/legacy_zip/fetch.sh` fetches archives with reduce members at factors 1 to 4 from other projects' test data (pinned by commit and SHA-256, not committed), each unpacking to the size and CRC-32 its header records. Writing them to that standard found one thing the APPNOTE's text invites misreading: a follower index takes at least one bit, even for a set of one member. The encoder is held only to this decoder.

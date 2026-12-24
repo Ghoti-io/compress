@@ -14,13 +14,14 @@ A sliding dictionary of 4 or 8 KiB, whose output is coded with Shannon-Fano tree
 |---|---|---|---|
 | `implode.dictionary_size` | uint64 | 8192 | 4096 or 8192: bit 1 of a ZIP member's general purpose flags. |
 | `implode.literal_tree` | bool | true | Bit 2 of the flags. |
-| `implode.uncompressed_size` | uint64 | 0 | Where the decoder stops, as the container records it. With 0 the decoder runs to the end of the input; the padding bits cannot start a symbol, so this works for the streams this encoder writes. |
+| `implode.uncompressed_size` | uint64 | 0 | Where the decoder stops, as the container records it. With 0 the decoder runs to the end of the input. A stream that ends short of the size is `GCOMP_ERR_CORRUPT`. |
 | `limits.max_*` | | | Output (default 512 MiB), memory, expansion ratio (default 152). |
 
 The encoder holds all of its input, so `limits.max_memory_bytes` bounds how much it takes: `gcomp_encoder_update()` returns `GCOMP_ERR_LIMIT`, without consuming anything, once building the stream could need more.
 
 ## Behaviour
 
+- **Truncation.** A stream cut inside the trees is `GCOMP_ERR_CORRUPT`. In the data, a symbol left unfinished with eight or more bits is too (padding is at most seven). There is no end marker, so without `implode.uncompressed_size` a stream cut where what is left could be padding is accepted with the bytes decoded so far.
 - **Encoder.** Buffers all the input, finds matches greedily with hash chains, builds the three trees as optimal length-limited Huffman codes (every symbol has one, since the format stores a length for each) and writes them. It does not support `gcomp_encoder_flush`. Random data grows by about 12% (a flag bit and a code for each byte); a container would store it.
 - **Readers.** Info-ZIP unzip 6.00 and 7-Zip 25.01 both read what the encoder writes, at both dictionaries and with and without the literal tree, on text, executables, zeros, noise and mixed data.
 - **Real files.** Real members written by other programs are fetched by `tools/legacy_zip/fetch.sh` from other projects' test data, pinned by commit and SHA-256 and not committed; each unpacks to the CRC-32 its header records.

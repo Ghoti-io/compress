@@ -85,6 +85,7 @@ typedef struct {
   unsigned last;
   rd_x_t x;
   unsigned v, len, dist, copy_left;
+  uint64_t mark; /* the bit the byte or repeat being read began at */
   uint8_t * win;
   uint64_t produced, in_total;
 } rd_dec_t;
@@ -96,6 +97,7 @@ typedef struct {
 static void dec_restart(rd_dec_t * st) {
   st->bb = 0;
   st->bn = 0;
+  st->mark = 0;
   st->stage = D_SETS;
   st->err = GCOMP_OK;
   st->set_j = 255;
@@ -327,6 +329,9 @@ static rd_run_t rd_run(rd_dec_t * st, rd_io_t * io) {
       if (r == 0) {
         return R_NEED_OUTPUT;
       }
+      if (st->x == X_NORMAL) {
+        st->mark = st->in_total * 8u - st->bn;
+      }
       n = st->nset[st->last];
       if (n == 0) {
         if (st->bn < 8) {
@@ -435,9 +440,12 @@ static gcomp_status_t rd_decoder_finish(
   }
   /* No size was given, so nothing says where the data stops: the padding to
    * the byte can read as a byte or two more (a follower set of one member
-   * costs two bits a byte), and whatever stage 3 was part way through is the
-   * same. The sets, though, have to be whole. */
-  if (st->stage == D_DATA) {
+   * costs two bits a byte), and can leave stage 3 part way through a repeat.
+   * But padding is at most seven bits: a byte or a repeat left unfinished
+   * with eight or more began in the data, and was cut. The sets have to be
+   * whole. */
+  if (st->stage == D_DATA &&
+      (st->x == X_NORMAL ? st->bn : st->in_total * 8u - st->mark) < 8u) {
     return GCOMP_OK;
   }
   return DFAIL(st, GCOMP_ERR_CORRUPT, "reduce: truncated stream");

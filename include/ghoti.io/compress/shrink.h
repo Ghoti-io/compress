@@ -30,7 +30,9 @@
  * describes. A raw stream: the container supplies the framing and the check,
  * and there is no end marker, so a stream ends where its input does.
  *
- * Options: only the `limits.*` options. See documentation/modules/shrink.md.
+ * Options: `shrink.uncompressed_size` (where the decoder stops; without it a
+ * stream cut at the end of a code cannot be told from a whole one), and the
+ * `limits.*` options. See documentation/modules/shrink.md.
  */
 
 #ifndef GHOTI_IO_GCOMP_SHRINK_H

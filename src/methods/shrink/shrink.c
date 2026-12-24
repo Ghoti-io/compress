@@ -59,6 +59,7 @@ typedef struct {
   gcomp_decoder_t * pub;
   const gcomp_allocator_t * alloc;
   uint64_t max_out, max_ratio;
+  uint64_t size; /* shrink.uncompressed_size; 0 is not given */
   uint64_t bb;
   unsigned bn, codesize, scan;
   uint16_t prefix[SH_CODES];
@@ -171,6 +172,10 @@ static gcomp_status_t sh_decoder_init(gcomp_registry_t * registry,
   }
   st->pub = decoder;
   st->alloc = alloc;
+  if (options) {
+    (void)gcomp_options_get_uint64(
+        options, "shrink.uncompressed_size", &st->size);
+  }
   st->max_out =
       gcomp_limits_read_output_max(options, GCOMP_DEFAULT_MAX_OUTPUT_BYTES);
   st->max_ratio = gcomp_limits_read_expansion_ratio_max(
@@ -211,6 +216,14 @@ static gcomp_status_t dec_run(sh_dec_t * st, const uint8_t ** in,
     while (st->str_pos < st->str_len) {
       const size_t room = output->size - output->used;
       size_t n = st->str_len - st->str_pos;
+      if (st->size != 0 && st->produced >= st->size) {
+        /* the member ends inside a string: that is the end */
+        st->str_pos = st->str_len;
+        break;
+      }
+      if (st->size != 0 && n > st->size - st->produced) {
+        n = (size_t)(st->size - st->produced);
+      }
       if (room == 0) {
         *out_full = 1;
         return GCOMP_OK;
@@ -226,6 +239,9 @@ static gcomp_status_t dec_run(sh_dec_t * st, const uint8_t ** in,
       output->used += n;
       st->str_pos += (unsigned)n;
       st->produced += n;
+    }
+    if (st->size != 0 && st->produced >= st->size) {
+      return GCOMP_OK;
     }
     while (st->bn < st->codesize && *in < end) {
       st->bb |= (uint64_t)**in << st->bn;
@@ -346,6 +362,12 @@ static gcomp_status_t sh_decoder_finish(
   }
   if (full) {
     return GCOMP_ERR_LIMIT;
+  }
+  if (st->size != 0) {
+    if (st->produced >= st->size) {
+      return GCOMP_OK;
+    }
+    return DFAIL(st, GCOMP_ERR_CORRUPT, "shrink: truncated stream");
   }
   /* what is left is the padding to the byte, or the stream was cut */
   if (st->ctrl || st->bn >= 8) {
@@ -662,6 +684,11 @@ static gcomp_status_t sh_encoder_finish(
 /* ---- registration ---------------------------------------------------------------- */
 
 static const gcomp_option_schema_t g_sh_option_schemas[] = {
+    {"shrink.uncompressed_size", GCOMP_OPT_UINT64, 1, {.ui64 = 0}, 0, 0, 0, 0,
+        0, 0,
+        "Where the decoder stops, as the container records it; 0 decodes to the "
+        "end of the input.",
+        NULL},
     {"limits.max_output_bytes", GCOMP_OPT_UINT64, 1,
         {.ui64 = GCOMP_DEFAULT_MAX_OUTPUT_BYTES}, 0, 0, 0, 0, 0, 0,
         "Maximum decompressed output", NULL},
@@ -674,8 +701,9 @@ static const gcomp_option_schema_t g_sh_option_schemas[] = {
 };
 
 /* Kept in step with the schema above by SchemaAllMethodsTest. */
-static const char * const g_sh_option_keys[] = {"limits.max_output_bytes",
-    "limits.max_memory_bytes", "limits.max_expansion_ratio"};
+static const char * const g_sh_option_keys[] = {"shrink.uncompressed_size",
+    "limits.max_output_bytes", "limits.max_memory_bytes",
+    "limits.max_expansion_ratio"};
 
 static const gcomp_method_schema_t g_sh_schema = {g_sh_option_schemas,
     sizeof(g_sh_option_schemas) / sizeof(g_sh_option_schemas[0]),

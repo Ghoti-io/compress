@@ -30,9 +30,11 @@ Unknown keys, an unknown architecture and a distance outside 1..256 are refused 
 
 **Only delta flushes.** Delta settles every byte as it arrives, so `gcomp_encoder_flush()` has nothing to hold back and emits everything consumed. A branch converter cannot flush without giving up the bytes it is holding, which would change what the next bytes become, so `bcj` reports `GCOMP_ERR_UNSUPPORTED`, as xz does.
 
-**RISC-V was derived from behaviour.** The RISC-V converter (xz filter id 0x0B, added in xz 5.6) has no specification beyond the code that writes it. Ours was written without reading that code: liblzma 5.8.1 was treated as a black box in its pinned image, its output for crafted inputs was recorded, and the converter was written from those records. It rewrites `jal` through x1 or x5 and merges an `auipc` with the word after it, as xz does, and agrees with liblzma byte for byte in both directions on the tests' streams, but it is not a transcription and a case the tests never reached could differ. The observations are in the workspace's `notes/compress/RISCV-FILTER-OBSERVATIONS.md`.
+**RISC-V was derived from behaviour.** The RISC-V converter (xz filter id 0x0B, added in xz 5.6) has no specification beyond the code that writes it. Ours was written without reading that code: liblzma 5.8.1 was treated as a black box in its pinned image, its output for crafted inputs was recorded, and the converter was written from those records. It rewrites `jal` through x1 or x5 and merges an `auipc` with the word after it, as xz does, and agrees with liblzma byte for byte in both directions on the tests' streams, but it is not a transcription and a case the tests never reached could differ.
 
 **The bound** is the length: nothing grows. `gcomp_encode_bound()` answers with the input size.
+
+**A cut stream cannot be told from a whole one.** A filter's output has no framing and no length: any prefix of it is a filtered stream of that many bytes, and `finish()` accepts it. The container around the filter has to say how long the data is (xz does).
 
 **There is no detection and no peek.** The output has no header and the input is anything. `gcomp_detect()` never answers `"delta"` or `"bcj"`.
 

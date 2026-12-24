@@ -130,6 +130,7 @@ typedef struct {
   unsigned dist_low, dist, len;
   uint8_t * win;
   uint64_t produced, in_total;
+  uint64_t mark; /* the bit the symbol being read began at */
 } im_dec_t;
 
 #define DFAIL(st, status, ...)                                                 \
@@ -397,6 +398,7 @@ static im_run_t im_run(im_dec_t * st, im_io_t * io) {
       if (r == 0) {
         return R_NEED_OUTPUT;
       }
+      st->mark = st->in_total * 8u - st->bn;
       st->stage = (im_take(st, 1) != 0) ? D_LIT : D_DIST_LOW;
       break;
     case D_LIT:
@@ -551,14 +553,17 @@ static gcomp_status_t im_decoder_finish(
     }
     return DFAIL(st, GCOMP_ERR_CORRUPT, "implode: truncated stream");
   }
-  /* no size was given: the stream ends where its input does, mid-symbol or
-   * not; what is left over is the padding to the byte */
-  if (st->stage == D_FLAG || st->stage == D_DONE || st->bn < 8) {
-    if (st->stage == D_FLAG || st->stage == D_DONE || st->stage == D_LIT ||
-        st->stage == D_DIST_LOW || st->stage == D_DIST_HIGH ||
-        st->stage == D_LEN) {
-      return GCOMP_OK;
-    }
+  /* No size was given: the stream ends where its input does, and what is
+   * left over is the padding to the byte. That is at most seven bits, which
+   * can begin a symbol and not finish it; a symbol unfinished with eight or
+   * more began in the data, and was cut. */
+  if (st->stage == D_FLAG || st->stage == D_DONE) {
+    return GCOMP_OK;
+  }
+  if ((st->stage == D_LIT || st->stage == D_DIST_LOW ||
+          st->stage == D_DIST_HIGH || st->stage == D_LEN) &&
+      st->in_total * 8u - st->mark < 8u) {
+    return GCOMP_OK;
   }
   return DFAIL(st, GCOMP_ERR_CORRUPT, "implode: truncated stream");
 }

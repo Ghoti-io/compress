@@ -154,6 +154,10 @@ the same minimum `gcomp_encoder_update()` reports, for the same reason.
 
 Encoder and decoder support `gcomp_encoder_reset()` and `gcomp_decoder_reset()`. Reset clears literal/run accumulation (encoder) or partial-token state (decoder) and error state; options are retained. Use reset to reuse the same instance for another stream without destroy/create.
 
+## Truncation
+
+Neither format has an end marker or a length. A stream cut inside a packet is `GCOMP_ERR_CORRUPT` at `finish()`; one cut between two packets is a whole stream of fewer bytes, and nothing in it says otherwise. A caller who needs to know checks the decoded length against the one its container records.
+
 ## Security considerations
 
 - For untrusted encoded input, set `limits.max_output_bytes` and `limits.max_expansion_ratio` to avoid decompression bombs.
