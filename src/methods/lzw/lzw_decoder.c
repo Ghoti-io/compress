@@ -385,8 +385,7 @@ gcomp_status_t lzw_decoder_update(gcomp_decoder_t * decoder,
       input->used += state->reader.byte_pos;
       state->total_input_bytes += (uint64_t)state->reader.byte_pos;
       state->done = 1;
-      s = flush_pending(state, decoder, output,
-          state->total_input_bytes + (uint64_t)state->reader.byte_pos);
+      s = flush_pending(state, decoder, output, state->total_input_bytes);
       if (s != GCOMP_OK) {
         return s;
       }
@@ -473,8 +472,7 @@ gcomp_status_t lzw_decoder_update(gcomp_decoder_t * decoder,
   state->total_input_bytes += (uint64_t)state->reader.byte_pos;
   /* Flush any pending bytes when we run out of input (stream may continue
    * later) */
-  s = flush_pending(state, decoder, output,
-      state->total_input_bytes + (uint64_t)state->reader.byte_pos);
+  s = flush_pending(state, decoder, output, state->total_input_bytes);
   if (s != GCOMP_OK) {
     return s;
   }
