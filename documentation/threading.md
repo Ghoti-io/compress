@@ -421,7 +421,6 @@ For zstd there is a third, and it is why `zstd.job_size` now follows the window
 rather than sitting at a fixed 512 KB: each job re-indexes a window of the
 preceding stream, so the wasted work per useful byte is `window_size / job_size`.
 See [zstd's job size section](modules/zstd.md#job-size-configuration).
-`notes/compress/PERFORMANCE.md` has the sweep.
 
 The speedups above were measured at the default window. **At a large window they
 are lower than they were, and everything is faster** — the single-threaded
