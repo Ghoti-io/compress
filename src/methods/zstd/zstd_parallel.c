@@ -671,7 +671,9 @@ gcomp_status_t zstd_parallel_alloc_job(
       gcomp_memory_track_free(ctx->mem_tracker, sizeof(zstd_match_finder_t));
       gcomp_memory_track_free(ctx->mem_tracker, output_cap);
       gcomp_memory_track_free(ctx->mem_tracker, input_cap);
+      gcomp_memory_track_free(ctx->mem_tracker, mf_win_cap);
     }
+    gcomp_free(ctx->allocator, mf_window_buf);
     gcomp_free(ctx->allocator, mf);
     gcomp_free(ctx->allocator, output_buf);
     gcomp_free(ctx->allocator, input_buf);
@@ -694,7 +696,9 @@ gcomp_status_t zstd_parallel_alloc_job(
       gcomp_memory_track_free(ctx->mem_tracker, sizeof(zstd_match_finder_t));
       gcomp_memory_track_free(ctx->mem_tracker, output_cap);
       gcomp_memory_track_free(ctx->mem_tracker, input_cap);
+      gcomp_memory_track_free(ctx->mem_tracker, mf_win_cap);
     }
+    gcomp_free(ctx->allocator, mf_window_buf);
     gcomp_free(ctx->allocator, mf);
     gcomp_free(ctx->allocator, output_buf);
     gcomp_free(ctx->allocator, input_buf);

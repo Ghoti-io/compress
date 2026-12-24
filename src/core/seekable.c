@@ -977,9 +977,9 @@ gcomp_status_t gcomp_seekable_write_buffer(gcomp_registry_t * registry,
       len = (uint64_t)input_size - at;
     }
 
-    if (gcomp_options_set_uint64(frame_options, "zstd.content_size", len) !=
-        GCOMP_OK) {
-      status = GCOMP_ERR_INTERNAL;
+    status =
+        gcomp_options_set_uint64(frame_options, "zstd.content_size", len);
+    if (status != GCOMP_OK) {
       break;
     }
 

@@ -151,8 +151,10 @@ gcomp_status_t gcomp_parallel_block_create(
   };
   ctx->pool = gcu_pool_create(&pool_config);
   if (!ctx->pool) {
+    // No memory, or no thread to be had: resources either way, and the pool
+    // does not say which.
     gcomp_free(allocator, ctx);
-    return GCOMP_ERR_INTERNAL;
+    return GCOMP_ERR_MEMORY;
   }
 
   // The tracked allocator, not the default:  gcomp_allocator_t *is* cutil's
