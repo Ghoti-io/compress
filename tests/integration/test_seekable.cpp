@@ -924,30 +924,16 @@ TEST(Seekable, RefusesABadCallbackSource) {
     EXPECT_EQ(c, nullptr);
   }
 
-  // A total_size *smaller* than the file is not an error, and it took a
-  // measurement to establish that rather than a guess. Cutting the end off
-  // removes the footer, so no table is found and the file is indexed by
-  // walking instead; what the cut destroyed is part of the skippable frame the
-  // table lives in, which carries no data, so the index that comes back is
-  // complete and correct. A cut deep enough to reach a real frame drops that
-  // frame and reports the shorter length, which is the documented behaviour
-  // for a tableless file - it indexes the frames that are wholly there.
-  //
-  // What must hold is that the two sources say the same thing, and that is
-  // asserted exhaustively in TruncationsAgreeBetweenSources below rather than
-  // at one arbitrary offset here.
+  // A total_size smaller than the file cuts it. Here the cut takes the footer
+  // and part of the skippable frame the table lives in, so the walk that
+  // follows ends inside a frame: the file is incomplete, and says so.
   {
     MemorySource cut;
     cut.file = &file;
     gcomp_seekable_t * c = nullptr;
-    ASSERT_EQ(gcomp_seekable_open_cb(nullptr, "zstd", nullptr,
+    EXPECT_EQ(gcomp_seekable_open_cb(nullptr, "zstd", nullptr,
                   &MemorySource::read, &cut, (uint64_t)file.size() - 32u, &c),
-        GCOMP_OK);
-    EXPECT_EQ(gcomp_seekable_has_table(c), 0)
-        << "the footer was cut off, so there is no table to have found";
-    EXPECT_EQ(gcomp_seekable_size(c), (uint64_t)in.size())
-        << "the cut only reached the skippable table frame, which holds no "
-           "data, so every byte is still indexed";
+        GCOMP_ERR_CORRUPT);
     gcomp_seekable_close(c);
   }
 }

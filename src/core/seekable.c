@@ -428,10 +428,8 @@ static gcomp_status_t gcomp_seek_index_by_walking(
       if (s == GCOMP_OK) {
         if (used == 0 && n == 0 && got == 0) {
           // The walker wants more and there is no more: a unit's header runs
-          // past the end of the file.
-          gcomp_free(alloc, buf);
-          gcomp_free(alloc, entries);
-          return GCOMP_ERR_UNSUPPORTED;
+          // past the end of the file. Judged below, as for a buffer.
+          break;
         }
         if (used == 0 && held == window) {
           // A full window it will not consume any of. Cannot happen with
@@ -499,7 +497,16 @@ static gcomp_status_t gcomp_seek_index_by_walking(
 
   gcomp_free(alloc, buf);
 
-  if (used_total != src->total || count == 0) {
+  // A walk that stops inside something it had recognized means the file is
+  // cut short: every byte may be consumed and a frame still be unfinished.
+  // Every error the walker has for bytes that are not Zstandard was answered
+  // above, so bytes left over are the start of something unfinished.
+  if (w.in_frame || w.skip != 0 || w.has_pending || w.frame_pending ||
+      used_total != src->total) {
+    gcomp_free(alloc, entries);
+    return GCOMP_ERR_CORRUPT;
+  }
+  if (count == 0) {
     gcomp_free(alloc, entries);
     return GCOMP_ERR_UNSUPPORTED;
   }

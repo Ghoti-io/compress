@@ -152,6 +152,24 @@ TEST(HostileShared, AHugeFrameSizeDoesNotWriteAnEmptyFile) {
   EXPECT_NE(st, GCOMP_OK);
 }
 
+TEST(HostileShared, ASeekableFileCutInsideAFrameDoesNotOpen) {
+  Bytes z = sizedFrame(text(5000));
+  const size_t first = z.size();
+  const Bytes second = sizedFrame(text(7000));
+  z.insert(z.end(), second.begin(), second.end());
+  for (size_t len = 4; len < z.size(); len++) {
+    if (len == first) {
+      continue; // A whole, shorter stream.
+    }
+    gcomp_seekable_t * s = nullptr;
+    EXPECT_EQ(gcomp_seekable_open_buffer(
+                  nullptr, "zstd", nullptr, z.data(), len, &s),
+        GCOMP_ERR_CORRUPT)
+        << "cut to " << len;
+    gcomp_seekable_close(s);
+  }
+}
+
 TEST(HostileShared, AnEmptySeekTableAfterDataIsCorrupt) {
   Bytes z = sizedFrame(text(100));
   appendTable(z, 0, 0, 0);

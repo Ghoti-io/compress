@@ -54,7 +54,8 @@
  * declares its decompressed size in its own header (RFC 8878 section
  * 3.1.1.1.4). The index is then built by walking the compressed bytes - frame
  * headers only, nothing decoded - which is nearly free and makes any
- * concatenated multi-frame file random-access.
+ * concatenated multi-frame file random-access. A file that ends part way
+ * through a frame is ::GCOMP_ERR_CORRUPT.
  *
  * A frame that declares no size cannot be placed without decoding everything
  * before it, so a file containing one is refused with ::GCOMP_ERR_UNSUPPORTED

@@ -185,6 +185,9 @@ decode failure part way through somebody's read:
 
 - A seek table whose frame sizes do not add up to the bytes in front of it —
   a truncated or edited file — is `GCOMP_ERR_CORRUPT`.
+- A file without a table that ends part way through a frame, data or
+  skippable, is `GCOMP_ERR_CORRUPT`. One cut exactly between two frames is a
+  complete, shorter Zstandard stream, and nothing in it can say otherwise.
 - A `Seek_Table_Descriptor` with reserved bits set is `GCOMP_ERR_CORRUPT`: a
   table whose shape this build does not know is one it would misread.
 - A method other than `zstd` is `GCOMP_ERR_UNSUPPORTED`. LZ4's independent
