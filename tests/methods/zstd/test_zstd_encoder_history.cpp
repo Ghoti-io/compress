@@ -25,6 +25,7 @@
  * something else, wrote past a buffer, or did not decode at all.
  */
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <ghoti.io/compress/compress.h>
@@ -167,6 +168,65 @@ TEST(ZstdEncoderHistory, ParallelJobsOfSmallBlocksFitTheirBuffers) {
     Options o;
     o.u("threads.count", 2).u("zstd.window_log", 10).u("zstd.job_size", job);
     expectRoundTrip(noise(600000), o.o);
+  }
+}
+
+/**
+ * A raw-content dictionary leaves the repeat offsets at 1, 4 and 8, and a
+ * first block may name them before it has written any offset of its own.
+ */
+TEST(ZstdEncoderHistory, ARawDictionaryStartsWithTheFramesRepeatOffsets) {
+  uint64_t x = 0;
+  auto rn = [&x](size_t n) {
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    return (size_t)(x % n);
+  };
+  auto gen = [&rn](size_t n) {
+    Bytes v(n);
+    size_t i = 0;
+    const size_t alphabet = 2 + rn(250);
+    while (i < n) {
+      const size_t kind = rn(4);
+      const size_t len = std::min(n - i, 1 + rn(kind == 0 ? 40 : 600));
+      if (kind == 1 && i > 10) {
+        const size_t back = 1 + rn(std::min<size_t>(i, 60000));
+        for (size_t k = 0; k < len; k++) {
+          v[i + k] = v[i + k - back];
+        }
+      }
+      else if (kind == 2) {
+        std::memset(v.data() + i, (int)rn(alphabet), len);
+      }
+      else {
+        for (size_t k = 0; k < len; k++) {
+          v[i + k] = (uint8_t)rn(alphabet);
+        }
+      }
+      i += len;
+    }
+    return v;
+  };
+  for (int level : {3, 9, 19}) {
+    for (int round = 0; round < 8; round++) {
+      x = 1000 + (uint64_t)round * 77;
+      const Bytes dict = gen(40000);
+      const Bytes in = gen(40000);
+      Options o;
+      o.i("zstd.level", level);
+      ASSERT_EQ(gcomp_options_set_bytes(
+                    o.o, "zstd.dictionary", dict.data(), dict.size()),
+          GCOMP_OK);
+      Bytes z(in.size() * 2);
+      size_t n = 0;
+      ASSERT_EQ(gcomp_encode_buffer(nullptr, "zstd", o.o, in.data(),
+                    in.size(), z.data(), z.size(), &n),
+          GCOMP_OK);
+      z.resize(n);
+      ASSERT_TRUE(decode(z, in.size(), o.o) == in)
+          << "level " << level << " round " << round;
+    }
   }
 }
 

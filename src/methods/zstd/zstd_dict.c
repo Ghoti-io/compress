@@ -77,9 +77,11 @@ static void zstd_dict_clear(zstd_dict_parsed_t * out) {
   out->fse_ll_log = 0;
   out->fse_ml_log = 0;
   out->fse_of_log = 0;
-  out->rep_offset_1 = 0;
-  out->rep_offset_2 = 0;
-  out->rep_offset_3 = 0;
+  // A frame's starting values, which a raw-content dictionary does not change
+  // (RFC 8878 section 5); only a formatted one carries its own.
+  out->rep_offset_1 = ZSTD_REP_OFFSET_1_INIT;
+  out->rep_offset_2 = ZSTD_REP_OFFSET_2_INIT;
+  out->rep_offset_3 = ZSTD_REP_OFFSET_3_INIT;
   out->_allocator = NULL;
 }
 
