@@ -1549,20 +1549,21 @@ static unsigned enc_head_bits(uint32_t dict_size) {
   return bits < 16 ? 16 : bits > 22 ? 22 : bits;
 }
 
-/* One dictionary of history and room for the input being gathered. */
-static size_t enc_window_cap(uint32_t dict_size) {
-  return (size_t)dict_size +
+/* One dictionary of history and room for the input being gathered. In 64
+ * bits: twice a large dictionary does not fit a 32-bit size_t. */
+static uint64_t enc_window_cap(uint32_t dict_size) {
+  return (uint64_t)dict_size +
       (dict_size > (1u << 20) ? dict_size : (1u << 20));
 }
 
 /* Everything lzma_encoder_init() allocates, for limits.max_memory_bytes. The
  * sum is made in 64 bits: a 4 GiB dictionary does not fit 32. */
-static size_t enc_memory(
+static uint64_t enc_memory(
     int lzma2, unsigned lc, unsigned lp, uint32_t dict_size, int optimal) {
   const uint64_t prev_n = (uint64_t)1 << ceil_log2_u32(dict_size);
   const uint64_t lit = lzma_lit_count(lc, lp) * (uint64_t)sizeof(uint16_t);
   const uint64_t nodes = ENC_OPT_MAX + 2u * LZMA_MATCH_MAX + 4u;
-  uint64_t total = sizeof(lzma_enc_t) + (uint64_t)enc_window_cap(dict_size) +
+  uint64_t total = sizeof(lzma_enc_t) + enc_window_cap(dict_size) +
       (((uint64_t)1 << enc_head_bits(dict_size)) + 2u * 65536u) *
           sizeof(uint32_t) +
       (optimal ? 2u : 1u) * prev_n * sizeof(uint32_t) + lit + ENC_STAGE_CAP +
@@ -1573,14 +1574,15 @@ static size_t enc_memory(
             (sizeof(uint16_t) + sizeof(uint32_t)) +
         ENC_MLIT_ENTRIES * sizeof(enc_mlit_t);
   }
-  return total > SIZE_MAX ? SIZE_MAX : (size_t)total;
+  return total;
 }
 
 size_t lzma_encoder_memory(int lzma2, int preset, unsigned lc, unsigned lp,
     uint32_t dict_size) {
-  return enc_memory(lzma2, lc, lp,
+  const uint64_t total = enc_memory(lzma2, lc, lp,
       dict_size != 0 ? dict_size : g_presets[preset].dict,
       g_presets[preset].optimal);
+  return total > SIZE_MAX ? SIZE_MAX : (size_t)total;
 }
 
 gcomp_status_t lzma_encoder_init(gcomp_registry_t * registry,
@@ -1614,11 +1616,17 @@ gcomp_status_t lzma_encoder_init(gcomp_registry_t * registry,
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "lzma2: lc + lp may not exceed 4");
   }
+  const uint64_t memory = enc_memory(lzma2, (unsigned)lc, (unsigned)lp,
+      dict != 0 ? (uint32_t)dict : g_presets[preset].dict,
+      g_presets[preset].optimal);
+  // Past the address space, the sizes below would wrap.
+  if (memory > SIZE_MAX) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_LIMIT,
+        "lzma: the dictionary is too large for this platform");
+  }
   if (gcomp_limits_check_memory(
-          enc_memory(lzma2, (unsigned)lc, (unsigned)lp,
-              dict != 0 ? (uint32_t)dict : g_presets[preset].dict,
-              g_presets[preset].optimal),
-          gcomp_limits_read_memory_max(options, 0)) != GCOMP_OK) {
+          (size_t)memory, gcomp_limits_read_memory_max(options, 0)) !=
+      GCOMP_OK) {
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_LIMIT,
         "lzma: the encoder exceeds limits.max_memory_bytes");
   }
@@ -1644,7 +1652,7 @@ gcomp_status_t lzma_encoder_init(gcomp_registry_t * registry,
   e->head_bits = enc_head_bits(e->dict_size);
   prev_n = (size_t)1 << ceil_log2_u32(e->dict_size);
   e->prev_mask = (uint32_t)(prev_n - 1u);
-  e->win_cap = enc_window_cap(e->dict_size);
+  e->win_cap = (size_t)enc_window_cap(e->dict_size);
 
   e->win = gcomp_malloc(alloc, e->win_cap);
   e->head = gcomp_calloc(alloc, (size_t)1 << e->head_bits, sizeof(uint32_t));

@@ -1219,6 +1219,25 @@ TEST_F(LzmaEncoderTest, TheSameInputGivesTheSameBytes) {
   }
 }
 
+/** A dictionary the address space cannot hold is refused, not wrapped. */
+TEST(LzmaEncoderLimits, ADictionaryPastTheAddressSpaceIsRefused) {
+  if (sizeof(size_t) > 4) {
+    GTEST_SKIP() << "only a 32-bit size_t can be overrun this way";
+  }
+  for (uint64_t dict : {uint64_t(1) << 31, (uint64_t(1) << 31) + 4096,
+           uint64_t(3000000000)}) {
+    gcomp_options_t * o = nullptr;
+    ASSERT_EQ(gcomp_options_create(&o), GCOMP_OK);
+    ASSERT_EQ(gcomp_options_set_uint64(o, "lzma.dict_size", dict), GCOMP_OK);
+    gcomp_encoder_t * e = nullptr;
+    EXPECT_EQ(gcomp_encoder_create(gcomp_registry_default(), "lzma", o, &e),
+        GCOMP_ERR_LIMIT)
+        << dict;
+    gcomp_encoder_destroy(e);
+    gcomp_options_destroy(o);
+  }
+}
+
 } // namespace
 
 int main(int argc, char ** argv) {
