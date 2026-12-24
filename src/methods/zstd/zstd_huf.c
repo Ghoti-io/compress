@@ -692,6 +692,13 @@ gcomp_status_t zstd_huf_decode_4streams(const zstd_huf_entry_t * table,
   // Calculate expected output per stream (each stream decodes 1/4 of output)
   size_t per_stream = (dst_size + 3) / 4;
 
+  // The first three streams must fit in what was declared, or the fourth's
+  // share, dst_size - 3 * per_stream, wraps to nearly SIZE_MAX and it writes
+  // until its bits run out. True of a dst_size of 1, 2 or 5.
+  if (per_stream * 3 > dst_size) {
+    return GCOMP_ERR_CORRUPT;
+  }
+
   size_t decoded1, decoded2, decoded3, decoded4;
   gcomp_status_t status;
 

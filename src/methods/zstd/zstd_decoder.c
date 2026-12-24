@@ -110,6 +110,7 @@
 
 #include <ghoti.io/compress/macros.h>
 #include "zstd_internal.h"
+#include <ghoti.io/cutil/safemath.h>
 #include <string.h>
 
 //
@@ -392,22 +393,44 @@ static gcomp_status_t zstd_parse_frame_header(
     gcomp_xxhash64_reset(&state->content_hash, 0);
   }
 
-  // Allocate window buffer if needed
-  if (!state->window_buffer ||
-      state->window_capacity < state->header.window_size) {
+  // Allocate window buffer if needed. A dictionary is history in front of the
+  // frame and a match may reach all of it while the output is within the
+  // window (RFC 8878 section 5), so the buffer holds both.
+  const size_t dict_content =
+      (state->dict_bytes && state->dict_parsed.content)
+      ? state->dict_parsed.content_size
+      : 0;
+  size_t window_needed = 0;
+  if (!gcu_safe_add_size(
+          (size_t)state->header.window_size, dict_content, &window_needed)) {
+    gcomp_decoder_set_error(
+        decoder, GCOMP_ERR_LIMIT, "window and dictionary are too large");
+    return GCOMP_ERR_LIMIT;
+  }
+  if (!state->window_buffer || state->window_capacity < window_needed) {
     if (state->window_buffer) {
       gcomp_memory_track_free(&state->mem_tracker, state->window_capacity);
       gcomp_free(state->allocator, state->window_buffer);
+      state->window_buffer = NULL;
+      state->window_capacity = 0;
     }
-    state->window_buffer =
-        gcomp_malloc(state->allocator, state->header.window_size);
+    // Asked before allocating: the frame header chooses this size.
+    if (state->max_memory_bytes != 0 &&
+        (uint64_t)state->mem_tracker.current_bytes + window_needed >
+            state->max_memory_bytes) {
+      gcomp_decoder_set_error(decoder, GCOMP_ERR_LIMIT,
+          "zstd window needs %zu bytes, past limits.max_memory_bytes",
+          window_needed);
+      return GCOMP_ERR_LIMIT;
+    }
+    state->window_buffer = gcomp_malloc(state->allocator, window_needed);
     if (!state->window_buffer) {
       gcomp_decoder_set_error(
           decoder, GCOMP_ERR_MEMORY, "failed to allocate window buffer");
       return GCOMP_ERR_MEMORY;
     }
-    state->window_capacity = state->header.window_size;
-    gcomp_memory_track_alloc(&state->mem_tracker, state->header.window_size);
+    state->window_capacity = window_needed;
+    gcomp_memory_track_alloc(&state->mem_tracker, window_needed);
   }
   state->window_size = 0;
   state->window_pos = 0;
@@ -417,10 +440,7 @@ static gcomp_status_t zstd_parse_frame_header(
    * set and raw-dict frames from zstd CLI/Python that omit the flag. */
   if (state->dict_bytes && state->dict_parsed.content &&
       state->dict_parsed.content_size > 0) {
-    size_t copy_len = state->dict_parsed.content_size;
-    if (copy_len > state->window_capacity) {
-      copy_len = state->window_capacity;
-    }
+    const size_t copy_len = state->dict_parsed.content_size; // Fits: see above.
     memcpy(state->window_buffer, state->dict_parsed.content, copy_len);
     state->window_size = copy_len;
     state->window_pos = copy_len;

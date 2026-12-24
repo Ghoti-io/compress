@@ -163,7 +163,11 @@ static gcomp_status_t zstd_collect_events(const gcomp_allocator_t * alloc,
     }
   }
 
-  if (used_total != size) {
+  // A truncated frame still consumes every byte it has, so the count alone
+  // does not tell: the walk must also have ended between frames. The ordinary
+  // decoder reports whatever did not.
+  if (used_total != size || w.in_frame || w.skip != 0 || w.has_pending ||
+      w.frame_pending) {
     gcomp_free(alloc, all);
     return GCOMP_ERR_UNSUPPORTED;
   }
@@ -193,6 +197,17 @@ gcomp_status_t zstd_decode_parallel(gcomp_registry_t * registry,
 
   const uint64_t max_output =
       gcomp_limits_read_output_max(options, GCOMP_DEFAULT_MAX_OUTPUT_BYTES);
+
+  // Without zstd.concat only the first frame is wanted, which leaves nothing
+  // to split.
+  int concat = ZSTD_DEFAULT_CONCAT;
+  if (options &&
+      gcomp_options_get_bool(options, "zstd.concat", &concat) != GCOMP_OK) {
+    concat = ZSTD_DEFAULT_CONCAT;
+  }
+  if (!concat) {
+    return GCOMP_ERR_UNSUPPORTED;
+  }
 
   const uint8_t * in = (const uint8_t *)input;
   gcomp_walk_event_t * ev = NULL;
@@ -268,9 +283,19 @@ gcomp_status_t zstd_decode_parallel(gcomp_registry_t * registry,
   const uint64_t max_memory =
       gcomp_limits_read_memory_max(options, GCOMP_DEFAULT_MAX_MEMORY_BYTES);
   if (max_memory != 0 && largest_frame_output > 0) {
-    uint64_t affordable = max_memory / largest_frame_output;
-    if (affordable < 1) {
-      affordable = 1;
+    // Each job holds its frame's output and a decoder's two block buffers. A
+    // budget too small for two jobs is left to the ordinary decoder, which
+    // holds it exactly.
+    uint64_t job_cost = 0;
+    if (!gcu_safe_add_u64(largest_frame_output,
+            (uint64_t)2u * ZSTD_BLOCK_SIZE_MAX, &job_cost)) {
+      job_cost = UINT64_MAX;
+    }
+    const uint64_t affordable = max_memory / job_cost;
+    if (affordable < 2) {
+      gcomp_options_destroy(job_options);
+      gcomp_free(alloc, ev);
+      return GCOMP_ERR_UNSUPPORTED;
     }
     if (affordable < cfg.max_in_flight) {
       cfg.max_in_flight = (uint32_t)affordable;

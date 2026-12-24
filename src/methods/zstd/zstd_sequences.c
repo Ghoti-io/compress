@@ -220,6 +220,7 @@ typedef struct {
   unsigned total_bits;    ///< Data bits in the stream, below the marker.
   /// Data bits read so far; at the end it must be @ref total_bits exactly.
   unsigned bits_consumed;
+  int overrun; ///< A read asked for more than the stream held.
   /**
    * The largest `used + nb_bits` a read may reach; see the note below.
    *
@@ -309,6 +310,7 @@ static gcomp_status_t zstd_seq_bit_reader_init(
 
   br->total_bits = (unsigned)((src_size - 1) * 8 + marker_bit_in_byte);
   br->bits_consumed = 0;
+  br->overrun = 0;
 
   if (src_size >= 8) {
     br->base = src;
@@ -372,7 +374,9 @@ static inline uint32_t zstd_seq_bit_reader_take(
     zstd_seq_bit_reader_refill(br);
     if (br->used + nb_bits > br->limit) {
       // The slide could not move, so this read reaches past the first bit of
-      // the stream: the stream is out.
+      // the stream: the stream is out.  Remembered, because a stream consumed
+      // to exactly its end and then asked for more looks whole by the count.
+      br->overrun = 1;
       return 0;
     }
   }
@@ -1058,7 +1062,7 @@ static gcomp_status_t zstd_sequences_execute(zstd_decoder_state_t * state,
   // because invented sequences are small -- a block that had lost bits
   // decoded to plausible bytes and reported success.  libzstd makes the same
   // check (BIT_endOfDStream) and calls the failure corruption_detected.
-  if (br.bits_consumed != br.total_bits) {
+  if (br.bits_consumed != br.total_bits || br.overrun) {
     return GCOMP_ERR_CORRUPT;
   }
 
