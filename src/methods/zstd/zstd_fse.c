@@ -762,7 +762,8 @@ gcomp_status_t zstd_fse_build_decoding_table(const uint8_t * src,
   // Verify table capacity
   size_t required_size = (size_t)1 << table_log;
   if (table_capacity < required_size) {
-    return GCOMP_ERR_LIMIT;
+    // Every table is sized for the largest accuracy the format allows it.
+    return GCOMP_ERR_CORRUPT;
   }
 
   // Build the decoding table

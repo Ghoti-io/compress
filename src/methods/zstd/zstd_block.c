@@ -88,7 +88,7 @@ gcomp_status_t zstd_block_decompress_raw(const uint8_t * input,
   }
 
   if (input_len > output_cap) {
-    return GCOMP_ERR_LIMIT;
+    return GCOMP_ERR_CORRUPT; // output holds Block_Maximum_Size.
   }
 
   memcpy(output, input, input_len);
@@ -112,7 +112,7 @@ gcomp_status_t zstd_block_decompress_rle(const uint8_t * input,
   }
 
   if (regenerated_size > output_cap) {
-    return GCOMP_ERR_LIMIT;
+    return GCOMP_ERR_CORRUPT;
   }
 
   uint8_t byte = input[0];

@@ -130,8 +130,11 @@ typedef struct {
  */
 static gcomp_status_t zstd_literals_parse_header(const uint8_t * src,
     size_t src_size, zstd_literals_header_t * header, size_t * bytes_read_out) {
-  if (!src || !header || !bytes_read_out || src_size < 1) {
+  if (!src || !header || !bytes_read_out) {
     return GCOMP_ERR_INVALID_ARG;
+  }
+  if (src_size < 1) {
+    return GCOMP_ERR_CORRUPT;
   }
 
   uint8_t byte0 = src[0];
@@ -283,7 +286,7 @@ gcomp_status_t zstd_literals_decode(zstd_decoder_state_t * state,
 
   // Validate sizes
   if (header.regenerated_size > dst_capacity) {
-    return GCOMP_ERR_LIMIT;
+    return GCOMP_ERR_CORRUPT; // dst holds Block_Maximum_Size.
   }
 
   const uint8_t * literals_data = src + header_size;

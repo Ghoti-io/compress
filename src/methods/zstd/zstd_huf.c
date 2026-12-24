@@ -138,8 +138,11 @@ typedef struct {
 
 static gcomp_status_t zstd_huf_rev_reader_init(
     zstd_huf_rev_reader_t * br, const uint8_t * src, size_t src_size) {
-  if (!br || !src || src_size == 0) {
+  if (!br || !src) {
     return GCOMP_ERR_INVALID_ARG;
+  }
+  if (src_size == 0) {
+    return GCOMP_ERR_CORRUPT; // A stream the jump table left nothing for.
   }
 
   br->src = src;

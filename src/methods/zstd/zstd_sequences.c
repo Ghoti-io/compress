@@ -288,8 +288,11 @@ static inline void zstd_seq_bit_reader_refill(zstd_seq_bit_reader_t * br) {
 
 static gcomp_status_t zstd_seq_bit_reader_init(
     zstd_seq_bit_reader_t * br, const uint8_t * src, size_t src_size) {
-  if (!br || !src || src_size == 0) {
+  if (!br || !src) {
     return GCOMP_ERR_INVALID_ARG;
+  }
+  if (src_size == 0) {
+    return GCOMP_ERR_CORRUPT;
   }
 
   // The marker is the highest set bit of the last byte; everything below it
@@ -409,8 +412,11 @@ typedef struct {
 static gcomp_status_t zstd_sequences_parse_header(const uint8_t * src,
     size_t src_size, zstd_sequences_header_t * header,
     size_t * bytes_read_out) {
-  if (!src || !header || !bytes_read_out || src_size < 1) {
+  if (!src || !header || !bytes_read_out) {
     return GCOMP_ERR_INVALID_ARG;
+  }
+  if (src_size < 1) {
+    return GCOMP_ERR_CORRUPT; // The literals took the whole block.
   }
 
   size_t pos = 0;
@@ -805,7 +811,7 @@ static gcomp_status_t zstd_sequences_execute(zstd_decoder_state_t * state,
   if (num_sequences == 0) {
     // No sequences: just copy literals
     if (literals_size > dst_capacity) {
-      return GCOMP_ERR_LIMIT;
+      return GCOMP_ERR_CORRUPT;
     }
     memcpy(dst, literals, literals_size);
     *output_size_out = literals_size;
@@ -956,7 +962,7 @@ static gcomp_status_t zstd_sequences_execute(zstd_decoder_state_t * state,
       return GCOMP_ERR_CORRUPT;
     }
     if (out_pos + literal_length > dst_capacity) {
-      return GCOMP_ERR_LIMIT;
+      return GCOMP_ERR_CORRUPT;
     }
     gcomp_copy_slack(dst + out_pos, literals + lit_pos, literal_length);
     out_pos += literal_length;
@@ -973,7 +979,7 @@ static gcomp_status_t zstd_sequences_execute(zstd_decoder_state_t * state,
       return GCOMP_ERR_CORRUPT;
     }
     if (out_pos + match_length > dst_capacity) {
-      return GCOMP_ERR_LIMIT;
+      return GCOMP_ERR_CORRUPT;
     }
 
     // Copy the match.
@@ -1059,7 +1065,7 @@ static gcomp_status_t zstd_sequences_execute(zstd_decoder_state_t * state,
   // Copy remaining literals
   size_t remaining_literals = literals_size - lit_pos;
   if (out_pos + remaining_literals > dst_capacity) {
-    return GCOMP_ERR_LIMIT;
+    return GCOMP_ERR_CORRUPT;
   }
   if (remaining_literals > 0) {
     memcpy(dst + out_pos, literals + lit_pos, remaining_literals);
@@ -1096,7 +1102,7 @@ gcomp_status_t zstd_sequences_decode(zstd_decoder_state_t * state,
   if (header.num_sequences == 0) {
     // No sequences: just copy literals
     if (literals_size > dst_capacity) {
-      return GCOMP_ERR_LIMIT;
+      return GCOMP_ERR_CORRUPT;
     }
     memcpy(dst, literals, literals_size);
     *output_size_out = literals_size;
