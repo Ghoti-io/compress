@@ -1778,6 +1778,11 @@ TEST(XzThreads, TheThreadedDecoderDeclinesWhatItShould) {
                                        {"limits.max_output_bytes", 100000}});
   EXPECT_EQ(hook(many, lim, out, data.size()), GCOMP_ERR_UNSUPPORTED)
       << "over the output limit";
+  gcomp_options_t * tight = Opts({}, {{"threads.count", 4},
+                                         {"limits.max_memory_bytes", 100000}});
+  EXPECT_EQ(hook(many, tight, out, data.size()), GCOMP_ERR_UNSUPPORTED)
+      << "a memory limit that holds one block and not two";
+  gcomp_options_destroy(tight);
   gcomp_options_destroy(t);
   gcomp_options_destroy(one);
   gcomp_options_destroy(lim);

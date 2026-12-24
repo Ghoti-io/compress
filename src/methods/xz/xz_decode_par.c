@@ -260,9 +260,10 @@ gcomp_status_t xz_decode_parallel(gcomp_registry_t * registry,
   cfg.num_threads = (uint32_t)(threads > 64 ? 64 : threads);
   cfg.max_in_flight = cfg.num_threads * 2u;
   if (max_memory != 0 && largest > 0) {
-    uint64_t fit = max_memory / largest;
-    if (fit < 1) {
-      fit = 1;
+    // A budget too small for two blocks is the ordinary decoder's to judge.
+    const uint64_t fit = max_memory / largest;
+    if (fit < 2) {
+      goto decline;
     }
     if (fit < cfg.max_in_flight) {
       cfg.max_in_flight = (uint32_t)fit;
