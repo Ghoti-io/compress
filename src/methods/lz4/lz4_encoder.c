@@ -1246,6 +1246,14 @@ gcomp_status_t lz4_encoder_finish(
     return GCOMP_ERR_INTERNAL;
   }
 
+  if (state->header.content_size_present &&
+      state->total_input_bytes != state->header.content_size) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
+        "lz4.content_size is %llu but %llu bytes were given",
+        (unsigned long long)state->header.content_size,
+        (unsigned long long)state->total_input_bytes);
+  }
+
   state->finish_called = true;
 
   // First, output any remaining header bytes

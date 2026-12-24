@@ -268,6 +268,10 @@ GCOMP_INTERNAL_API gcomp_status_t zstd_parallel_reset(
 GCOMP_INTERNAL_API uint32_t zstd_parallel_get_overlap_size(
     const zstd_parallel_ctx_t * ctx);
 
+/** The largest output one job can produce. */
+GCOMP_INTERNAL_API size_t zstd_parallel_get_output_cap(
+    const zstd_parallel_ctx_t * ctx);
+
 GCOMP_INTERNAL_API uint64_t zstd_parallel_get_job_size(
     const zstd_parallel_ctx_t * ctx);
 

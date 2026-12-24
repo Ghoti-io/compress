@@ -291,6 +291,9 @@ static gcomp_status_t zstd_parallel_compress_blocks(
     // Compress block
     uint8_t block_type;
     size_t compressed_len;
+    if (output_cap - pos < ZSTD_BLOCK_HEADER_SIZE) {
+      return GCOMP_ERR_LIMIT;
+    }
     status = zstd_block_compress(&temp_state, inp, block_input_len,
         output + pos + ZSTD_BLOCK_HEADER_SIZE,
         output_cap - pos - ZSTD_BLOCK_HEADER_SIZE, &compressed_len,
@@ -481,6 +484,16 @@ gcomp_status_t zstd_parallel_create(
           (job_size + ZSTD_FRAME_OVERHEAD) +
           (sizeof(uint32_t) * (1UL << 14)) + (sizeof(uint32_t) * window_size) +
           (job_size / 3 * sizeof(zstd_sequence_t)) + job_size;
+      // A job holds its input and its output at once; when those alone pass
+      // the limit, running one at a time does not help.
+      if ((uint64_t)job_size * 2u > ctx->max_memory_bytes) {
+        if (ctx->mem_tracker) {
+          gcomp_memory_track_free(
+              ctx->mem_tracker, sizeof(zstd_parallel_ctx_t));
+        }
+        gcomp_free(allocator, ctx);
+        return GCOMP_ERR_LIMIT;
+      }
       uint32_t mem_limited_jobs =
           (uint32_t)(ctx->max_memory_bytes / per_job_memory);
       if (mem_limited_jobs < max_in_flight) {
@@ -553,8 +566,7 @@ gcomp_status_t zstd_parallel_alloc_job(
   }
 
   // Allocate output buffer (worst case: input size + frame overhead)
-  size_t output_cap = ctx->job_size + ZSTD_FRAME_OVERHEAD +
-      (ctx->job_size / ZSTD_BLOCK_SIZE_MAX + 1) * ZSTD_BLOCK_HEADER_SIZE;
+  size_t output_cap = zstd_parallel_get_output_cap(ctx);
   uint8_t * output_buf = gcomp_malloc(ctx->allocator, output_cap);
   if (!output_buf) {
     if (ctx->mem_tracker) {
@@ -840,6 +852,19 @@ gcomp_status_t zstd_parallel_reset(zstd_parallel_ctx_t * ctx) {
 
 uint32_t zstd_parallel_get_overlap_size(const zstd_parallel_ctx_t * ctx) {
   return ctx ? ctx->overlap_size : 0u;
+}
+
+size_t zstd_parallel_get_output_cap(const zstd_parallel_ctx_t * ctx) {
+  if (!ctx) {
+    return 0u;
+  }
+  // Every block has a header, and a small window makes blocks small.
+  size_t block_max = zstd_window_log_to_size(ctx->window_log);
+  if (block_max > ZSTD_BLOCK_SIZE_MAX) {
+    block_max = ZSTD_BLOCK_SIZE_MAX;
+  }
+  return ctx->job_size + ZSTD_FRAME_OVERHEAD +
+      (ctx->job_size / block_max + 1u) * ZSTD_BLOCK_HEADER_SIZE;
 }
 
 uint64_t zstd_parallel_get_job_size(const zstd_parallel_ctx_t * ctx) {

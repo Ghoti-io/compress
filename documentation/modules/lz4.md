@@ -101,7 +101,7 @@ alone; `threads.count` is ignored in that mode.
 | `lz4.content_checksum` | bool | false | Enable content xxHash32 checksum in frame trailer |
 | `lz4.independent_blocks` | bool | true | Use independent blocks (parallel-friendly) |
 | `lz4.dictionary` | bytes | none | Dictionary content; only the last 64 KB is used |
-| `lz4.content_size` | uint64 | (none) | Content size to write in header (encoder); validated on decode if present |
+| `lz4.content_size` | uint64 | (none) | Content size to write in header. The encoder's finish fails with `GCOMP_ERR_INVALID_ARG` if a different number of bytes was given; validated on decode if present |
 | `lz4.dictionary_id` | uint64 | (none) | Dictionary ID to write in header (parsing only, dictionaries not yet supported) |
 | `lz4.concat` | bool | false | Decoder: support concatenated LZ4 frames |
 

@@ -966,6 +966,7 @@ static gcomp_status_t zstd_encoder_rearm_parallel_frame(
 
   state->header.content_size_present = false;
   state->header.content_size = 0;
+  state->header.single_segment = false;
 
   gcomp_status_t status = zstd_write_frame_header(&state->header,
       state->parallel_output_buf, state->parallel_output_buf_cap,
@@ -1278,6 +1279,8 @@ gcomp_status_t zstd_encoder_init(gcomp_registry_t * registry,
   state->header.content_size = content_size;
   state->header.single_segment =
       content_size_present && (content_size <= state->header.window_size);
+  state->content_size_declared = content_size_present;
+  state->declared_content_size = content_size;
   state->checksum_enabled = (checksum != 0);
   state->max_memory_bytes = max_memory;
 
@@ -1589,9 +1592,9 @@ gcomp_status_t zstd_encoder_init(gcomp_registry_t * registry,
 
     // Allocate parallel output buffer for collecting results
     // Size to hold at least one job's output with some margin
-    uint64_t actual_job_size = zstd_parallel_get_job_size(state->parallel_ctx);
     state->parallel_output_buf_cap =
-        actual_job_size + 4096; // Extra for frame overhead
+        zstd_parallel_get_output_cap(state->parallel_ctx) +
+        4096; // Extra for frame overhead
     state->parallel_output_buf =
         gcomp_malloc(alloc, state->parallel_output_buf_cap);
     if (!state->parallel_output_buf) {
@@ -1663,6 +1666,7 @@ gcomp_status_t zstd_encoder_init(gcomp_registry_t * registry,
 
 cleanup:
   if (state) {
+    zstd_seek_teardown(state);
     zstd_dict_destroy(&state->dict_parsed);
     if (state->dict_bytes) {
       gcomp_memory_track_free(&state->mem_tracker, state->dict_size);
@@ -1844,6 +1848,13 @@ gcomp_status_t zstd_encoder_update(gcomp_encoder_t * encoder,
         encoder, GCOMP_ERR_INTERNAL, "encoder in error state");
     return GCOMP_ERR_INTERNAL;
   }
+  // finish() may have answered LIMIT and left the frame part-written; the
+  // stream takes no more input either way.
+  if ((state->stage == ZSTD_ENC_STAGE_DONE || state->finish_called) &&
+      input->used < input->size) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
+        "zstd encoder cannot take input after finish");
+  }
   if (state->stage == ZSTD_ENC_STAGE_DONE) {
     return GCOMP_OK;
   }
@@ -1945,6 +1956,16 @@ gcomp_status_t zstd_encoder_update(gcomp_encoder_t * encoder,
 // Flush
 //
 
+static void zstd_encoder_initial_reps(zstd_encoder_state_t * state) {
+  const bool dict = state->dict_parsed.has_entropy_tables;
+  state->rep_offset_1 =
+      dict ? state->dict_parsed.rep_offset_1 : ZSTD_REP_OFFSET_1_INIT;
+  state->rep_offset_2 =
+      dict ? state->dict_parsed.rep_offset_2 : ZSTD_REP_OFFSET_2_INIT;
+  state->rep_offset_3 =
+      dict ? state->dict_parsed.rep_offset_3 : ZSTD_REP_OFFSET_3_INIT;
+}
+
 /**
  * @brief Forget the match history, so nothing after this point reaches back.
  *
@@ -1960,9 +1981,7 @@ gcomp_status_t zstd_encoder_update(gcomp_encoder_t * encoder,
  * Repeat_Mode, so no block ever depends on the tables of the one before it.
  */
 static void zstd_encoder_drop_history(zstd_encoder_state_t * state) {
-  state->rep_offset_1 = ZSTD_REP_OFFSET_1_INIT;
-  state->rep_offset_2 = ZSTD_REP_OFFSET_2_INIT;
-  state->rep_offset_3 = ZSTD_REP_OFFSET_3_INIT;
+  zstd_encoder_initial_reps(state);
 
   // There are two spellings of history in this encoder and dropping only one
   // of them is how GCOMP_FLUSH_FULL came to be a no-op in parallel mode: the
@@ -2023,6 +2042,7 @@ static gcomp_status_t zstd_encoder_rearm_frame(zstd_encoder_state_t * state) {
   // than repeat a number that is now wrong.
   state->header.content_size_present = false;
   state->header.content_size = 0;
+  state->header.single_segment = false;
 
   gcomp_status_t status = zstd_write_frame_header(&state->header,
       state->header_buf, sizeof(state->header_buf), &state->header_len);
@@ -2153,6 +2173,12 @@ gcomp_status_t zstd_encoder_flush(gcomp_encoder_t * encoder,
   if (state->stage == ZSTD_ENC_STAGE_DONE || state->finish_called) {
     return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
         "zstd encoder cannot flush after finish");
+  }
+
+  if (mode == GCOMP_FLUSH_FULL && state->header.content_size_present &&
+      state->total_input_bytes != state->header.content_size) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
+        "a full flush ends the frame before its declared content size");
   }
 
   if (state->seekable) {
@@ -2348,6 +2374,14 @@ gcomp_status_t zstd_encoder_finish(
     return GCOMP_OK;
   }
 
+  if (state->header.content_size_present &&
+      state->total_input_bytes != state->header.content_size) {
+    return gcomp_encoder_set_error(encoder, GCOMP_ERR_INVALID_ARG,
+        "zstd.content_size is %llu but %llu bytes were given",
+        (unsigned long long)state->header.content_size,
+        (unsigned long long)state->total_input_bytes);
+  }
+
   state->finish_called = true;
 
   if (state->seekable) {
@@ -2495,10 +2529,13 @@ gcomp_status_t zstd_encoder_reset(gcomp_encoder_t * encoder) {
     }
   }
 
-  // Reset repeat offsets
-  state->rep_offset_1 = ZSTD_REP_OFFSET_1_INIT;
-  state->rep_offset_2 = ZSTD_REP_OFFSET_2_INIT;
-  state->rep_offset_3 = ZSTD_REP_OFFSET_3_INIT;
+  zstd_encoder_initial_reps(state);
+
+  // A full flush stops declaring a content size; a new stream starts over.
+  state->header.content_size_present = state->content_size_declared;
+  state->header.content_size = state->declared_content_size;
+  state->header.single_segment = state->content_size_declared &&
+      state->declared_content_size <= state->header.window_size;
 
   // Reset content hash if enabled
   if (state->checksum_enabled) {

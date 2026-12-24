@@ -390,20 +390,30 @@ TEST_F(Lz4FormatTest, ContentSizeInHeader) {
   EXPECT_EQ(status, GCOMP_OK);
 }
 
+// The encoder refuses to declare a size it was not given, so a frame that
+// lies is made by rewriting an honest one: the size at byte 6, then the
+// header checksum that covers FLG to the end of it.
+static void declareSize(uint8_t * frame, uint64_t size) {
+  for (int i = 0; i < 8; i++) {
+    frame[6 + i] = static_cast<uint8_t>(size >> (8 * i));
+  }
+  frame[14] = static_cast<uint8_t>(gcomp_xxhash32(frame + 4, 10, 0) >> 8);
+}
+
 TEST_F(Lz4FormatTest, ContentSizeMismatch) {
   // Create frame with declared content size that doesn't match actual data
   gcomp_options_t * opts = nullptr;
   gcomp_status_t status = gcomp_options_create(&opts);
   ASSERT_EQ(status, GCOMP_OK);
-  // Declare 64 bytes, but we'll only send 32
-  status = gcomp_options_set_uint64(opts, "lz4.content_size", 64);
+  // Declare 32 bytes and send them; the header is rewritten below
+  status = gcomp_options_set_uint64(opts, "lz4.content_size", 32);
   ASSERT_EQ(status, GCOMP_OK);
 
   gcomp_encoder_t * encoder = nullptr;
   status = gcomp_encoder_create(registry_, "lz4", opts, &encoder);
   ASSERT_EQ(status, GCOMP_OK);
 
-  // Only encode 32 bytes (mismatches declared 64)
+  // Encode the 32 bytes
   char test_data[32];
   memset(test_data, 'Y', sizeof(test_data));
 
@@ -423,6 +433,8 @@ TEST_F(Lz4FormatTest, ContentSizeMismatch) {
 
   // Verify the header has content size flag set
   ASSERT_TRUE(output[4] & 0x08) << "Content size flag should be set";
+
+  declareSize(output.data(), 64);
 
   // Decode should fail with corrupt error due to size mismatch
   status = tryDecode(output.data(), output.size());

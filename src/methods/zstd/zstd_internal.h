@@ -596,6 +596,8 @@ typedef struct {
 
   // Finish state
   bool finish_called;
+  bool content_size_declared;     ///< The caller declared a content size
+  uint64_t declared_content_size; ///< And this is what they declared
   bool blocks_finished;
   bool parallel_epilogue_staged; ///< Frame terminator + checksum written
 

@@ -29,6 +29,8 @@
 #include <ghoti.io/compress/errors.h>
 #include <ghoti.io/compress/options.h>
 #include <ghoti.io/compress/registry.h>
+#include <ghoti.io/compress/stream.h>
+#include <ghoti.io/compress/registry.h>
 #include <ghoti.io/compress/zstd.h>
 #include <gtest/gtest.h>
 
@@ -197,6 +199,65 @@ TEST(ZstdDictFormat, AFormattedDictionaryFromTheReferenceIsUsable) {
   EXPECT_LT(with_dict * 2, without_dict)
       << with_dict << " bytes with a trained dictionary against "
       << without_dict << " without; it was accepted but is not being used";
+}
+
+/** A dictionary's repeat offsets belong to every stream, not only the first. */
+TEST(ZstdDictFormat, RepeatOffsetsComeBackOnReset) {
+  if (skip_oracle()) {
+    GTEST_SKIP() << "Oracle tests disabled via GCOMP_SKIP_ORACLE_TESTS";
+  }
+  const std::string dict_path = "/tmp/gcomp-rereset-dict.bin";
+  const std::string script =
+      "python3 -c 'import pyzstd\n"
+      "s=[(\"{\\\"user\\\":\\\"alice\\\",\\\"n\\\":\"+str(i)+\"}\").encode() "
+      "for i in range(2000)]\n"
+      "open(\"" + dict_path + "\",\"wb\").write(pyzstd.train_dict(s,8192)"
+      ".dict_content)'";
+  ASSERT_EQ(std::system(script.c_str()), 0);
+  std::vector<uint8_t> dict = read_file(dict_path);
+  std::remove(dict_path.c_str());
+  const uint8_t defaults[12] = {1, 0, 0, 0, 4, 0, 0, 0, 8, 0, 0, 0};
+  const uint8_t repl[12] = {16, 0, 0, 0, 32, 0, 0, 0, 64, 0, 0, 0};
+  size_t at = 0;
+  for (size_t k = 0; k + 12 <= dict.size() && at == 0; k++) {
+    if (std::memcmp(dict.data() + k, defaults, 12) == 0) {
+      at = k;
+    }
+  }
+  ASSERT_GT(at, 0u);
+  std::memcpy(dict.data() + at, repl, 12);
+
+  // Matches at distances 1, 4 and 8, which the wrong offsets would name.
+  std::string in;
+  for (int k = 0; in.size() < 3000; k++) {
+    in += (k & 1) ? "aaaaaaaaaaaaaaaa" : "wxyzwxyzwxyzwxyz";
+    in += std::to_string(k * 7919) + ";";
+  }
+  gcomp_options_t * o = nullptr;
+  ASSERT_EQ(gcomp_options_create(&o), GCOMP_OK);
+  ASSERT_EQ(gcomp_options_set_bytes(
+                o, "zstd.dictionary", dict.data(), dict.size()),
+      GCOMP_OK);
+  gcomp_encoder_t * e = nullptr;
+  ASSERT_EQ(
+      gcomp_encoder_create(gcomp_registry_default(), "zstd", o, &e), GCOMP_OK);
+  std::vector<uint8_t> out(1u << 20), back(in.size() + 1024);
+  for (int round = 0; round < 2; round++) {
+    gcomp_buffer_t ib = {in.data(), in.size(), 0};
+    gcomp_buffer_t ob = {out.data(), out.size(), 0};
+    ASSERT_EQ(gcomp_encoder_update(e, &ib, &ob), GCOMP_OK);
+    ASSERT_EQ(gcomp_encoder_finish(e, &ob), GCOMP_OK);
+    size_t n = 0;
+    ASSERT_EQ(gcomp_decode_buffer(nullptr, "zstd", o, out.data(), ob.used,
+                  back.data(), back.size(), &n),
+        GCOMP_OK)
+        << "round " << round;
+    ASSERT_EQ(n, in.size());
+    EXPECT_EQ(std::memcmp(back.data(), in.data(), n), 0) << "round " << round;
+    ASSERT_EQ(gcomp_encoder_reset(e), GCOMP_OK);
+  }
+  gcomp_encoder_destroy(e);
+  gcomp_options_destroy(o);
 }
 
 /**

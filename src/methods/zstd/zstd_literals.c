@@ -640,6 +640,10 @@ gcomp_status_t zstd_literals_encode_compressed(
   // Temporary buffers for weights and compressed stream
   // Reserve space: header (5 bytes max) + weights + compressed data
   size_t header_offset = 5; // We'll write the header last
+  if (output_cap < header_offset) {
+    return zstd_literals_encode_raw(
+        literals, literals_size, output, output_cap, output_len_out);
+  }
   uint8_t * weights_buf = output + header_offset;
   size_t weights_cap = output_cap - header_offset;
 

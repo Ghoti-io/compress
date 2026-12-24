@@ -279,6 +279,54 @@ static bool zstd_block_worth_compressing(
   return has_dictionary || has_history;
 }
 
+/** Make room in the window, which holds history, for one more block. */
+static void zstd_block_make_room(
+    zstd_encoder_state_t * state, size_t input_len) {
+  // The history does not always begin at mf_window: dropping history moves
+  // mf_window_start forward instead of moving the bytes, so what runs out
+  // first is the room after it.  Compacting gives that room back, and the
+  // capacity is at least one window plus one block, so a history trimmed to
+  // one window always has room for the block once it is at the front.
+  if (state->mf_window_start + state->mf_window_len + input_len >
+      state->mf_window_capacity) {
+    zstd_block_compact_window(state);
+  }
+  if (state->mf_window_len + input_len > state->mf_window_capacity) {
+    size_t shift =
+        state->mf_window_len + input_len - state->mf_window_capacity;
+    zstd_block_slide_window(state, shift);
+    zstd_block_compact_window(state);
+  }
+}
+
+/** Keep what was just appended, dropping what no longer fits the window. */
+static void zstd_block_keep(zstd_encoder_state_t * state, size_t len) {
+  state->mf_window_len = len;
+  if (state->mf_window_len > state->mf_window_max) {
+    zstd_block_slide_window(
+        state, state->mf_window_len - state->mf_window_max);
+  }
+}
+
+/**
+ * @brief Add a block to the history without searching it.
+ *
+ * A decoder's window holds every block, however it was written, so a match in a
+ * later block counts its distance across RLE and raw blocks too.
+ */
+static void zstd_block_remember(
+    zstd_encoder_state_t * state, const uint8_t * input, size_t input_len) {
+  if (!state || !state->mf_window || input_len > state->mf_window_capacity) {
+    return;
+  }
+  zstd_block_make_room(state, input_len);
+  uint8_t * const win = state->mf_window + state->mf_window_start;
+  if (win + state->mf_window_len != input) {
+    memcpy(win + state->mf_window_len, input, input_len);
+  }
+  zstd_block_keep(state, state->mf_window_len + input_len);
+}
+
 gcomp_status_t zstd_block_compress(zstd_encoder_state_t * state,
     const uint8_t * input, size_t input_len, uint8_t * output,
     size_t output_cap, size_t * output_len_out, uint8_t * type_out) {
@@ -310,6 +358,7 @@ gcomp_status_t zstd_block_compress(zstd_encoder_state_t * state,
       return GCOMP_ERR_LIMIT;
     }
     output[0] = input[0];
+    zstd_block_remember(state, input, input_len);
     *output_len_out = 1;
     *type_out = ZSTD_BLOCK_TYPE_RLE;
     return GCOMP_OK;
@@ -320,6 +369,12 @@ gcomp_status_t zstd_block_compress(zstd_encoder_state_t * state,
   // and only a branch that has actually priced the alternatives may set it
   // back to a chosen reason.  See src/core/stepdown.h.
   gcomp_stepdown_t stepdown = GCOMP_STEPDOWN_TOO_SMALL_TO_TRY;
+
+  // A decoder moves its repeat offsets only on the sequences it reads, so a
+  // block that ends up raw has to leave them where they were.
+  const uint32_t reps[3] = {state ? state->rep_offset_1 : 0u,
+      state ? state->rep_offset_2 : 0u, state ? state->rep_offset_3 : 0u};
+  bool searched = false;
 
   // Try compressed block if we have a match finder and sufficient input
   if (state && state->match_finder && state->seq_buffer &&
@@ -352,21 +407,7 @@ gcomp_status_t zstd_block_compress(zstd_encoder_state_t * state,
       // three files and would be cheap to break silently. Two lines of unhit
       // coverage are a smaller price than a window overrun.
       //
-      // The history does not always begin at mf_window: dropping history moves
-      // mf_window_start forward instead of moving the bytes, so what runs out
-      // first is the room after it.  Compacting gives that room back, and the
-      // capacity is at least one window plus one block, so a history trimmed to
-      // one window always has room for the block once it is at the front.
-      if (state->mf_window_start + state->mf_window_len + input_len >
-          state->mf_window_capacity) {
-        zstd_block_compact_window(state);
-      }
-      if (state->mf_window_len + input_len > state->mf_window_capacity) {
-        size_t shift =
-            state->mf_window_len + input_len - state->mf_window_capacity;
-        zstd_block_slide_window(state, shift);
-        zstd_block_compact_window(state);
-      }
+      zstd_block_make_room(state, input_len);
       uint8_t * const win = state->mf_window + state->mf_window_start;
       // A parallel job hands its own buffer over as the window, with the
       // block already sitting at mf_window_len inside it -- there is nothing
@@ -401,6 +442,7 @@ gcomp_status_t zstd_block_compress(zstd_encoder_state_t * state,
           &state->mem_tracker);
     }
 
+    searched = true;
     gcomp_status_t status =
         zstd_mf_generate_sequences(state->match_finder, mf_data, mf_data_size,
             start_pos, state->seq_buffer, state->seq_buffer_capacity,
@@ -411,11 +453,7 @@ gcomp_status_t zstd_block_compress(zstd_encoder_state_t * state,
         && mf_data == state->mf_window + state->mf_window_start) {
       // Keep the block as history for the next one, dropping whatever no
       // longer fits inside the declared window.
-      state->mf_window_len = mf_data_size;
-      if (state->mf_window_len > state->mf_window_max) {
-        zstd_block_slide_window(
-            state, state->mf_window_len - state->mf_window_max);
-      }
+      zstd_block_keep(state, mf_data_size);
     }
 
     // A block needs either sequences or literals, and neither one on its own
@@ -478,6 +516,17 @@ gcomp_status_t zstd_block_compress(zstd_encoder_state_t * state,
     }
 
     // If compression failed or didn't help, fall through to raw block
+  }
+
+  if (searched) {
+    state->rep_offset_1 = reps[0];
+    state->rep_offset_2 = reps[1];
+    state->rep_offset_3 = reps[2];
+  }
+  // The search path has already appended the block to the window.
+  if (!searched || !state->mf_window ||
+      input_len > state->mf_window_capacity) {
+    zstd_block_remember(state, input, input_len);
   }
 
   gcomp_stepdown_note(state ? &state->stepdowns : NULL, stepdown);

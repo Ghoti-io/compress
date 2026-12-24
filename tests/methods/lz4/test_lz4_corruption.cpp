@@ -451,17 +451,28 @@ TEST_F(Lz4CorruptionTest, ContentChecksumMismatch) {
 // Content Size Mismatch Tests
 //
 
+// The encoder refuses to declare a size it was not given, so a frame that
+// lies is made by rewriting an honest one: the size at byte 6, then the
+// header checksum that covers FLG to the end of it.
+static void declareSize(uint8_t * frame, uint64_t size) {
+  for (int i = 0; i < 8; i++) {
+    frame[6 + i] = static_cast<uint8_t>(size >> (8 * i));
+  }
+  frame[14] = static_cast<uint8_t>(gcomp_xxhash32(frame + 4, 10, 0) >> 8);
+}
+
 TEST_F(Lz4CorruptionTest, ContentSizeTooSmall) {
   // Create frame with content size that's smaller than actual
   gcomp_options_t * opts = nullptr;
   ASSERT_EQ(gcomp_options_create(&opts), GCOMP_OK);
   // Declare 5 bytes, but we'll compress 11 bytes
-  ASSERT_EQ(gcomp_options_set_uint64(opts, "lz4.content_size", 5), GCOMP_OK);
+  ASSERT_EQ(gcomp_options_set_uint64(opts, "lz4.content_size", 11), GCOMP_OK);
 
   const char * input = "Hello, LZ4!"; // 11 bytes
   auto compressed = compress(input, strlen(input), opts);
   ASSERT_FALSE(compressed.empty());
   gcomp_options_destroy(opts);
+  declareSize(compressed.data(), 5);
 
   // Decoder should detect size mismatch
   EXPECT_EQ(tryDecode(compressed.data(), compressed.size()), GCOMP_ERR_CORRUPT);
@@ -472,12 +483,13 @@ TEST_F(Lz4CorruptionTest, ContentSizeTooLarge) {
   gcomp_options_t * opts = nullptr;
   ASSERT_EQ(gcomp_options_create(&opts), GCOMP_OK);
   // Declare 100 bytes, but we'll compress 11 bytes
-  ASSERT_EQ(gcomp_options_set_uint64(opts, "lz4.content_size", 100), GCOMP_OK);
+  ASSERT_EQ(gcomp_options_set_uint64(opts, "lz4.content_size", 11), GCOMP_OK);
 
   const char * input = "Hello, LZ4!"; // 11 bytes
   auto compressed = compress(input, strlen(input), opts);
   ASSERT_FALSE(compressed.empty());
   gcomp_options_destroy(opts);
+  declareSize(compressed.data(), 100);
 
   // Decoder should detect size mismatch
   EXPECT_EQ(tryDecode(compressed.data(), compressed.size()), GCOMP_ERR_CORRUPT);
