@@ -1200,8 +1200,7 @@ static gcomp_status_t mt_block_data(xz_dec_t * st, const uint8_t ** in,
         // buffered. The compressed side is bounded with it: LZMA2 grows data
         // by a few bytes in each 64 KiB at most.
         if (m->w_unc > XZ_MT_BLOCK_MAX ||
-            j->in_n + m->w_body >
-                XZ_MT_BLOCK_MAX + (XZ_MT_BLOCK_MAX >> 4)) {
+            j->in_n + m->w_body > XZ_MT_BLOCK_MAX + (XZ_MT_BLOCK_MAX >> 4)) {
           return DFAIL(st, GCOMP_ERR_LIMIT,
               "xz: a block of this size cannot be decoded with threads.count "
               "above one; use one thread or a smaller block size");

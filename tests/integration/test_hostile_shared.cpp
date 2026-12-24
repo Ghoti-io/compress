@@ -162,8 +162,8 @@ TEST(HostileShared, ASeekableFileCutInsideAFrameDoesNotOpen) {
       continue; // A whole, shorter stream.
     }
     gcomp_seekable_t * s = nullptr;
-    EXPECT_EQ(gcomp_seekable_open_buffer(
-                  nullptr, "zstd", nullptr, z.data(), len, &s),
+    EXPECT_EQ(
+        gcomp_seekable_open_buffer(nullptr, "zstd", nullptr, z.data(), len, &s),
         GCOMP_ERR_CORRUPT)
         << "cut to " << len;
     gcomp_seekable_close(s);

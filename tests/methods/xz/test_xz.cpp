@@ -2567,10 +2567,9 @@ TEST(XzThreads, ABlockClaimingTooMuchIsRefusedBeforeItIsBuffered) {
     }
     z.push_back(0x00);
   }
-  gcomp_options_t * o = Opts(
-      {}, {{"threads.count", 4}, {"limits.max_memory_bytes", 0},
-              {"limits.max_output_bytes", 0},
-              {"limits.max_expansion_ratio", 0}});
+  gcomp_options_t * o = Opts({},
+      {{"threads.count", 4}, {"limits.max_memory_bytes", 0},
+          {"limits.max_output_bytes", 0}, {"limits.max_expansion_ratio", 0}});
   gcomp_decoder_t * d = nullptr;
   ASSERT_EQ(
       gcomp_decoder_create(gcomp_registry_default(), "xz", o, &d), GCOMP_OK);
