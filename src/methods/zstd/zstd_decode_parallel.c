@@ -287,8 +287,10 @@ gcomp_status_t zstd_decode_parallel(gcomp_registry_t * registry,
     // budget too small for two jobs is left to the ordinary decoder, which
     // holds it exactly.
     uint64_t job_cost = 0;
-    if (!gcu_safe_add_u64(largest_frame_output,
-            (uint64_t)2u * ZSTD_BLOCK_SIZE_MAX, &job_cost)) {
+    // The second share of the frame is the decoder's window.
+    if (!gcu_safe_mul_u64(largest_frame_output, 2u, &job_cost) ||
+        !gcu_safe_add_u64(
+            job_cost, (uint64_t)2u * ZSTD_BLOCK_SIZE_MAX, &job_cost)) {
       job_cost = UINT64_MAX;
     }
     const uint64_t affordable = max_memory / job_cost;

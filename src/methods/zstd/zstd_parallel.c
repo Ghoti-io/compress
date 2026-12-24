@@ -601,6 +601,7 @@ gcomp_status_t zstd_parallel_alloc_job(
       gcomp_memory_track_free(ctx->mem_tracker, output_cap);
       gcomp_memory_track_free(ctx->mem_tracker, input_cap);
     }
+    zstd_mf_destroy(mf, ctx->allocator, ctx->mem_tracker);
     gcomp_free(ctx->allocator, mf);
     gcomp_free(ctx->allocator, output_buf);
     gcomp_free(ctx->allocator, input_buf);

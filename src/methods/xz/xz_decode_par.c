@@ -230,6 +230,9 @@ gcomp_status_t xz_decode_parallel(gcomp_registry_t * registry,
     }
   }
   /* What is left of the index is its padding, and it is zero. */
+  if (backward - 4u > at + 3u) {
+    goto decline; // Padding only rounds up to four bytes.
+  }
   for (i = at; i < backward - 4u; i++) {
     if (in[idx_off + i] != 0) {
       goto decline;
@@ -261,7 +264,10 @@ gcomp_status_t xz_decode_parallel(gcomp_registry_t * registry,
   cfg.max_in_flight = cfg.num_threads * 2u;
   if (max_memory != 0 && largest > 0) {
     // A budget too small for two blocks is the ordinary decoder's to judge.
-    const uint64_t fit = max_memory / largest;
+    // A job holds a copy of its block, the output, and a decoder whose
+    // window is at most about the output again.
+    const uint64_t fit =
+        max_memory / 3u / largest;
     if (fit < 2) {
       goto decline;
     }

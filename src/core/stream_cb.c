@@ -159,6 +159,15 @@ gcomp_status_t gcomp_encode_stream_cb(gcomp_registry_t * registry,
     if (eof && input_available == 0) {
       break;
     }
+
+    // An encoder offered input and room must take or give something.
+    if (encoder_input.used == 0 && encoder_output.used == 0 &&
+        input_available > 0) {
+      gcomp_free(alloc, input_buf);
+      gcomp_free(alloc, output_buf);
+      gcomp_encoder_destroy(encoder);
+      return GCOMP_ERR_INTERNAL;
+    }
   }
 
   // Finish encoding
@@ -222,7 +231,13 @@ gcomp_status_t gcomp_encode_stream_cb(gcomp_registry_t * registry,
           write_offset += written;
         }
       }
-      // Continue loop to retry finish
+      // Retry finish, unless it gave nothing: then it will not on a retry.
+      else {
+        gcomp_free(alloc, input_buf);
+        gcomp_free(alloc, output_buf);
+        gcomp_encoder_destroy(encoder);
+        return status;
+      }
     }
     else {
       // Other error
@@ -362,6 +377,13 @@ gcomp_status_t gcomp_decode_stream_cb(gcomp_registry_t * registry,
     if (eof && input_available == 0) {
       break;
     }
+
+    // The stream has ended and left bytes over: a decoder that takes nothing
+    // and gives nothing, with room to give it in, never will.
+    if (decoder_input.used == 0 && decoder_output.used == 0 &&
+        input_available > 0) {
+      break;
+    }
   }
 
   // Finish decoding
@@ -425,7 +447,13 @@ gcomp_status_t gcomp_decode_stream_cb(gcomp_registry_t * registry,
           write_offset += written;
         }
       }
-      // Continue loop to retry finish
+      // Retry finish, unless it gave nothing: then it will not on a retry.
+      else {
+        gcomp_free(alloc, input_buf);
+        gcomp_free(alloc, output_buf);
+        gcomp_decoder_destroy(decoder);
+        return status;
+      }
     }
     else {
       // Other error

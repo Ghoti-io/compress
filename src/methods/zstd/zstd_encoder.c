@@ -553,6 +553,9 @@ static gcomp_status_t zstd_encoder_collect_parallel_results(
     gcomp_status_t status =
         zstd_parallel_get_result(state->parallel_ctx, &completed);
     if (status != GCOMP_OK) {
+      if (completed) {
+        zstd_parallel_free_job(state->parallel_ctx, completed);
+      }
       return status;
     }
     bool buffered = false;
@@ -583,6 +586,9 @@ static gcomp_status_t zstd_encoder_collect_one_parallel_result(
   gcomp_status_t status =
       zstd_parallel_get_result(state->parallel_ctx, &completed);
   if (status != GCOMP_OK) {
+    if (completed) {
+      zstd_parallel_free_job(state->parallel_ctx, completed);
+    }
     return status;
   }
   bool buffered = false;
@@ -1787,6 +1793,19 @@ void zstd_encoder_destroy(gcomp_encoder_t * encoder) {
   if (state->parallel_job) {
     zstd_parallel_free_job(state->parallel_ctx, state->parallel_job);
   }
+  // Jobs still with the workers, or finished and not collected, own buffers
+  // that destroying the context does not free.
+  if (state->parallel_ctx) {
+    (void)zstd_parallel_wait(state->parallel_ctx);
+    while (zstd_parallel_pending_count(state->parallel_ctx) > 0) {
+      zstd_parallel_job_t * completed = NULL;
+      (void)zstd_parallel_get_result(state->parallel_ctx, &completed);
+      if (!completed) {
+        break;
+      }
+      zstd_parallel_free_job(state->parallel_ctx, completed);
+    }
+  }
   if (state->parallel_ctx) {
     zstd_parallel_destroy(state->parallel_ctx);
   }
@@ -2513,7 +2532,8 @@ gcomp_status_t zstd_encoder_reset(gcomp_encoder_t * encoder) {
     while (zstd_parallel_pending_count(state->parallel_ctx) > 0) {
       zstd_parallel_job_t * completed = NULL;
       status = zstd_parallel_get_result(state->parallel_ctx, &completed);
-      if (status != GCOMP_OK || !completed) {
+      // A job that failed is as abandoned as the rest, and still to be freed.
+      if (!completed) {
         return gcomp_encoder_set_error(encoder,
             status != GCOMP_OK ? status : GCOMP_ERR_INTERNAL,
             "could not drain a parallel job during reset");

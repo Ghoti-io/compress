@@ -297,8 +297,15 @@ gcomp_status_t gcomp_decode_alloc(gcomp_registry_t * registry,
   // ratio's guess, which had nothing to add once the real number is known.
   //
   // The caller's options are not modified; a copy carries the change.
+  // A declared size of 0 says nothing about what may follow. And the size is
+  // one frame's: a stream of several holds more, so a LIMIT under it is tried
+  // again under the caller's own limits.
+  const size_t first_capacity = capacity;
   gcomp_options_t * decode_opts = NULL;
-  if (have_exact_size) {
+attempt:
+  decode_opts = NULL;
+  capacity = first_capacity;
+  if (have_exact_size && exact_size > 0) {
     gcomp_status_t co = options
         ? gcomp_options_clone(options, &decode_opts)
         : gcomp_options_create(&decode_opts);
@@ -411,7 +418,12 @@ gcomp_status_t gcomp_decode_alloc(gcomp_registry_t * registry,
   if (s != GCOMP_OK) {
     gcomp_free(alloc, buf);
     gcomp_decoder_destroy(dec);
+    const int retry = s == GCOMP_ERR_LIMIT && decode_opts != NULL;
     gcomp_options_destroy(decode_opts);
+    if (retry) {
+      have_exact_size = 0;
+      goto attempt;
+    }
     return s;
   }
   gcomp_decoder_destroy(dec);

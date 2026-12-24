@@ -49,6 +49,7 @@
 #include "../methods/zstd/zstd_walk.h"
 #include <ghoti.io/compress/compress.h>
 #include <ghoti.io/compress/seekable.h>
+#include <ghoti.io/compress/limits.h>
 #include <ghoti.io/compress/xxhash64.h>
 #include <ghoti.io/cutil/safemath.h>
 #include <string.h>
@@ -66,6 +67,8 @@ typedef struct {
   uint64_t compressed_size;
   uint64_t decompressed_offset;
   uint64_t decompressed_size;
+  int has_checksum;
+  uint32_t checksum; ///< Low 32 bits of the content's XXH64
 } gcomp_seek_entry_t;
 
 /**
@@ -274,6 +277,10 @@ static gcomp_status_t gcomp_seek_read_table(const gcomp_allocator_t * alloc,
   }
 
   if (frames == 0) {
+    // As with frames: they, and here there are none, must reach the table.
+    if (table_start != 0) {
+      return GCOMP_ERR_CORRUPT;
+    }
     *entries_out = NULL;
     *count_out = 0;
     *total_out = 0;
@@ -314,6 +321,8 @@ static gcomp_status_t gcomp_seek_read_table(const gcomp_allocator_t * alloc,
   for (uint32_t i = 0; i < frames; i++) {
     const uint32_t c = gcomp_read_le32(p);
     const uint32_t d = gcomp_read_le32(p + 4u);
+    entries[i].has_checksum = has_checksums;
+    entries[i].checksum = has_checksums ? gcomp_read_le32(p + 8u) : 0u;
     p += entry_size;
 
     entries[i].compressed_offset = c_off;
@@ -474,6 +483,8 @@ static gcomp_status_t gcomp_seek_index_by_walking(
       entries[count].compressed_size = batch[i].size;
       entries[count].decompressed_offset = d_off;
       entries[count].decompressed_size = batch[i].content_size;
+      entries[count].has_checksum = 0;
+      entries[count].checksum = 0;
       if (!gcu_safe_add_u64(d_off, batch[i].content_size, &d_off)) {
         gcomp_free(alloc, buf);
         gcomp_free(alloc, entries);
@@ -488,6 +499,12 @@ static gcomp_status_t gcomp_seek_index_by_walking(
 
   gcomp_free(alloc, buf);
 
+  // A file cut inside a frame still has every byte consumed, so the walk must
+  // also have ended between frames.
+  if (w.in_frame || w.skip != 0 || w.has_pending || w.frame_pending) {
+    gcomp_free(alloc, entries);
+    return GCOMP_ERR_CORRUPT;
+  }
   if (used_total != src->total || count == 0) {
     gcomp_free(alloc, entries);
     return GCOMP_ERR_UNSUPPORTED;
@@ -670,6 +687,16 @@ static gcomp_status_t gcomp_seek_load_frame(
     return GCOMP_OK;
   }
   const gcomp_seek_entry_t * e = &s->entries[index];
+  // The index says how large the frame is, and it is read from the file.
+  const uint64_t max_output = gcomp_limits_read_output_max(
+      s->options, GCOMP_DEFAULT_MAX_OUTPUT_BYTES);
+  const uint64_t max_memory = gcomp_limits_read_memory_max(
+      s->options, GCOMP_DEFAULT_MAX_MEMORY_BYTES);
+  if (e->decompressed_size > (uint64_t)SIZE_MAX ||
+      (max_output != 0 && e->decompressed_size > max_output) ||
+      (max_memory != 0 && e->decompressed_size > max_memory)) {
+    return GCOMP_ERR_LIMIT;
+  }
   const size_t want = (size_t)e->decompressed_size;
 
   if (s->cached_size < want) {
@@ -724,6 +751,17 @@ static gcomp_status_t gcomp_seek_load_frame(
   if (produced != want) {
     s->cached_frame = s->count;
     return GCOMP_ERR_CORRUPT;
+  }
+  if (e->has_checksum) {
+    gcomp_xxhash64_state_t h;
+    gcomp_xxhash64_reset(&h, 0);
+    if (produced > 0) {
+      gcomp_xxhash64_update(&h, s->cached, produced);
+    }
+    if ((uint32_t)(gcomp_xxhash64_finalize(&h) & 0xFFFFFFFFu) != e->checksum) {
+      s->cached_frame = s->count;
+      return GCOMP_ERR_CORRUPT;
+    }
   }
   s->cached_frame = index;
   return GCOMP_OK;
@@ -803,7 +841,8 @@ static uint64_t gcomp_seek_frame_count_for(
   if (input_size == 0) {
     return 0;
   }
-  return (input_size + frame_size - 1u) / frame_size;
+  // Not (input + frame - 1) / frame, which wraps for a huge frame size.
+  return input_size / frame_size + (input_size % frame_size != 0);
 }
 
 gcomp_status_t gcomp_seekable_write_bound(gcomp_registry_t * registry,
@@ -833,10 +872,13 @@ gcomp_status_t gcomp_seekable_write_bound(gcomp_registry_t * registry,
   uint64_t total = 0;
   if (frames > 0) {
     size_t full_bound = 0;
-    gcomp_status_t s = gcomp_encode_bound(
-        registry, "zstd", options, (size_t)frame_size, &full_bound);
-    if (s != GCOMP_OK) {
-      return s;
+    gcomp_status_t s = GCOMP_OK;
+    if (frames > 1) {
+      s = gcomp_encode_bound(
+          registry, "zstd", options, (size_t)frame_size, &full_bound);
+      if (s != GCOMP_OK) {
+        return s;
+      }
     }
     const uint64_t last_len = input_size - (frames - 1u) * frame_size;
     size_t last_bound = 0;
@@ -930,7 +972,7 @@ gcomp_status_t gcomp_seekable_write_buffer(gcomp_registry_t * registry,
   for (uint64_t i = 0; i < frames; i++) {
     const uint64_t at = i * frame_size;
     uint64_t len = frame_size;
-    if (at + len > (uint64_t)input_size) {
+    if (len > (uint64_t)input_size - at) {
       len = (uint64_t)input_size - at;
     }
 
