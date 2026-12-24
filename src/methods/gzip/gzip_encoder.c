@@ -370,6 +370,13 @@ gcomp_status_t gzip_encoder_init(gcomp_registry_t * registry,
   // optional fields (name, comment, extra, header_crc) to ensure consistency.
   // If user wants complete control, they should not provide optional fields.
   if (has_explicit_header_flags) {
+    // RFC 1952 reserves the top three bits, and a decoder must refuse a member
+    // that sets one.
+    if (explicit_header_flags & GZIP_FLG_RESERVED) {
+      status = GCOMP_ERR_INVALID_ARG;
+      error_msg = "gzip.header_flags sets reserved bits";
+      goto cleanup;
+    }
     state->header_info.flg |= explicit_header_flags;
   }
 

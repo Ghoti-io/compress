@@ -16,6 +16,7 @@
 #include "test_helpers.h"
 #include <cstring>
 #include <ghoti.io/compress/deflate.h>
+#include <ghoti.io/compress/compress.h>
 #include <ghoti.io/compress/errors.h>
 #include <ghoti.io/compress/gzip.h>
 #include <ghoti.io/compress/options.h>
@@ -620,4 +621,33 @@ TEST_F(GzipEncoderTest, EncodeHighEntropy) {
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
+}
+
+// RFC 1952 reserves FLG bits 5 to 7; a member that sets one cannot be read.
+TEST(GzipHeaderFlags, ReservedBitsAreRefusedAndTheRestRoundTrip) {
+  gcomp_registry_t * registry = gcomp_registry_default();
+  const uint8_t data[] = "header flags";
+  for (unsigned flags = 0; flags < 256; ++flags) {
+    gcomp_options_t * options = nullptr;
+    ASSERT_EQ(gcomp_options_create(&options), GCOMP_OK);
+    ASSERT_EQ(
+        gcomp_options_set_uint64(options, "gzip.header_flags", flags),
+        GCOMP_OK);
+    uint8_t z[256], back[64];
+    size_t zn = 0, n = 0;
+    gcomp_status_t s = gcomp_encode_buffer(registry, "gzip", options, data,
+        sizeof(data), z, sizeof(z), &zn);
+    if (flags & 0xE0u) {
+      EXPECT_EQ(s, GCOMP_ERR_INVALID_ARG) << flags;
+    }
+    else {
+      EXPECT_EQ(s, GCOMP_OK) << flags;
+      EXPECT_EQ(gcomp_decode_buffer(registry, "gzip", nullptr, z, zn, back,
+                    sizeof(back), &n),
+          GCOMP_OK)
+          << flags;
+      EXPECT_EQ(n, sizeof(data)) << flags;
+    }
+    gcomp_options_destroy(options);
+  }
 }

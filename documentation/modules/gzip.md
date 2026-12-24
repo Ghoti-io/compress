@@ -94,7 +94,7 @@ Options prefixed with `deflate.*` or `limits.*` are automatically forwarded to t
 | `gzip.header_crc` | bool | false | Include CRC16 of header (FHCRC field) |
 | `gzip.text` | bool | false | Set FTEXT flag to indicate ASCII text content |
 | `gzip.xfl` | uint64 | (auto) | Extra flags byte; auto-calculated from compression level if not set |
-| `gzip.header_flags` | uint64 | (auto) | Header FLG byte; OR'd with auto-calculated flags (0-255) |
+| `gzip.header_flags` | uint64 | (auto) | Header FLG byte; OR'd with auto-calculated flags (0-31; the three reserved bits are refused with `GCOMP_ERR_INVALID_ARG`) |
 | `gzip.concat` | bool | false | Decoder: support concatenated gzip members |
 
 ### Header field size limits (decoder safety)
