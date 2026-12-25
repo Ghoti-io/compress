@@ -28,6 +28,9 @@
  * The failures this guards against showed on AArch64 only: a variadic
  * function saving vector registers that still held copied bytes, and a
  * decoded byte saved across a call.
+ *
+ * Skipped under ThreadSanitizer, which calls into its runtime at each memory
+ * access, so values are saved to the stack that no other build saves.
  */
 
 #include <gtest/gtest.h>
@@ -102,6 +105,9 @@ struct Stack {
 };
 
 TEST(StackResidue, BytesCopiedBeforeAnErrorAreNotLeft) {
+#ifdef __SANITIZE_THREAD__
+  GTEST_SKIP() << "ThreadSanitizer saves values to the stack itself";
+#endif
   // Letters that occur nowhere else, kept inverted except where they are used.
   Bytes hidden(16);
   for (size_t i = 0; i < hidden.size(); i++) {
@@ -130,6 +136,9 @@ TEST(StackResidue, BytesCopiedBeforeAnErrorAreNotLeft) {
 // One byte is everywhere by chance.  A place that holds each run's own byte,
 // run after run, is one the decoder wrote it to.
 TEST(StackResidue, ADecodedByteIsNotLeft) {
+#ifdef __SANITIZE_THREAD__
+  GTEST_SKIP() << "ThreadSanitizer saves values to the stack itself";
+#endif
   const uint8_t each[] = {0x5A, 0xC7, 0x39, 0xE4, 0x8B, 0x72, 0xAF, 0x1D};
   // Output that arrives a few bytes at a time, and all at once.
   for (size_t window : {size_t{1}, size_t{7}, size_t{4096}}) {
