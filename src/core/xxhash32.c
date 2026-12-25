@@ -220,10 +220,13 @@ void gcomp_xxhash32_update(
     p += needed;
 
     // Process the buffered block
-    state->v1 = xxhash32_round(state->v1, state->mem32[0]);
-    state->v2 = xxhash32_round(state->v2, state->mem32[1]);
-    state->v3 = xxhash32_round(state->v3, state->mem32[2]);
-    state->v4 = xxhash32_round(state->v4, state->mem32[3]);
+    // The buffer holds the input's bytes, to be read little-endian like any
+    // other block, not as this machine's words.
+    const uint8_t * mem = (const uint8_t *)state->mem32;
+    state->v1 = xxhash32_round(state->v1, xxhash32_read_le32(mem));
+    state->v2 = xxhash32_round(state->v2, xxhash32_read_le32(mem + 4));
+    state->v3 = xxhash32_round(state->v3, xxhash32_read_le32(mem + 8));
+    state->v4 = xxhash32_round(state->v4, xxhash32_read_le32(mem + 12));
 
     state->memsize = 0;
   }
